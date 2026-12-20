@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <ellipse cx="100" cy="100" rx="52" ry="46" fill="#ff9955" stroke="#55eedd" stroke-width="15">
+  <animate attributeName="stroke-opacity" values="0.2;1" dur="1s"/>
+  </ellipse>
+</svg>

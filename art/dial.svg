@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <linearGradient id="sun" x2="80%" y2="100%">
+  <stop offset="0" stop-color="#ffee64"/>
+  <stop offset="0.55" stop-color="#ff6587"/>
+  <stop offset="1" stop-color="#793dff"/>
+  </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="96" fill="#192237"/>
+  <circle cx="100" cy="100" r="77" stroke="#313955" stroke-width="14" fill="none"/>
+  <g transform="rotate(-90 100 100)">
+  <circle cx="100" cy="100" r="77" fill="none" stroke-width="14" stroke="#6be7bb" stroke-dasharray="484 484" stroke-linecap="round">
+  <animate attributeName="stroke-dashoffset" values="440;90;440" dur="4s" repeatCount="indefinite" calcMode="spline" keySplines=".35 0 .5 1;.35 0 .5 1"/>
+  </circle>
+  </g>
+  <circle cx="100" cy="100" r="57" fill="url(#sun)"/>
+  <g>
+  <animateTransform attributeName="transform" type="rotate" values="0 100 100;360 100 100" dur="6s" repeatCount="indefinite"/>
+  <circle cx="100" cy="51" r="6" fill="#ffffff"/>
+  </g>
+  <path d="M66 100H82L90 79L102 121L111 97H133" fill="none" stroke="#242043" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+</svg>

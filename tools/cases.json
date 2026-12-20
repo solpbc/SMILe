@@ -282,5 +282,66 @@
     "bold": [
       0
     ]
+  },
+  "composites": {
+    "voyage": [
+      0,
+      850,
+      2130
+    ],
+    "dial": [
+      420,
+      1750
+    ]
+  },
+  "tracks": {
+    "animate-cx": [
+      660
+    ],
+    "animate-cy": [
+      660
+    ],
+    "animate-rx": [
+      660
+    ],
+    "animate-ry": [
+      660
+    ],
+    "animate-width": [
+      660
+    ],
+    "animate-height": [
+      660
+    ],
+    "animate-x": [
+      660
+    ],
+    "animate-y": [
+      660
+    ],
+    "animate-fill-opacity": [
+      660
+    ],
+    "animate-stroke-opacity": [
+      660
+    ],
+    "animate-stroke-width": [
+      660
+    ],
+    "animate-stroke": [
+      660
+    ],
+    "restart-never": [
+      830,
+      1650
+    ],
+    "restart-whenNotActive": [
+      830,
+      1650
+    ],
+    "restart-always": [
+      830,
+      1650
+    ]
   }
 }
