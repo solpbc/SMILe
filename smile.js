@@ -37,7 +37,7 @@ export async function compile(bytes) {
     if (!response.ok) fail("could not load smile.wasm");
     bytes = await response.arrayBuffer();
   }
-  const module = await WebAssembly.compile(bytes);
+  const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   return (xml, options) => new Player(module, xml, options);
 }
 
