@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.9.1' }
+android {
+    namespace 'org.solpbc.smile'
+    compileSdk 35
+    defaultConfig { minSdk 30; targetSdk 35; versionCode 1; versionName '0.1' }
+    buildTypes {
+        benchmark {
+            initWith release
+            signingConfig signingConfigs.debug
+        }
+    }
+    sourceSets.main.assets.srcDirs = ['../art']
+}

@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+mod bridge;
+mod parse;
+use std::sync::Arc;
+
+pub type Row = [f32; 24];
+type Matrix = [f32; 6];
+type Value = [f32; 3];
+const ID: Matrix = [1., 0., 0., 1., 0., 0.];
+
+fn concat([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix) -> Matrix {
+    [
+        a * g + c * h,
+        b * g + d * h,
+        a * i + c * j,
+        b * i + d * j,
+        a * k + c * l + e,
+        b * k + d * l + f,
+    ]
+}
+fn rotate([deg, x, y]: Value) -> Matrix {
+    let (s, c) = deg.to_radians().sin_cos();
+    [c, s, -s, c, x - c * x + s * y, y - s * x - c * y]
+}
+
+struct Node {
+    id: String,
+    parent: Option<usize>,
+    base: Row,
+    pivot: Option<Value>,
+    path: Vec<f32>,
+}
+#[derive(PartialEq)]
+enum Mode {
+    Linear,
+    Discrete,
+    Spline,
+}
+#[derive(PartialEq)]
+enum Restart {
+    Always,
+    Inactive,
+    Never,
+}
+enum Target {
+    Number,
+    Color,
+    Rotate,
+    Translate,
+    Scale,
+}
+
+fn curve(t: f64, a: f64, b: f64) -> f64 {
+    let u = 1. - t;
+    3. * u * u * t * a + 3. * u * t * t * b + t * t * t
+}
+fn ease(x: f64, [a, b, c, d]: [f32; 4]) -> f64 {
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..22 {
+        let mid = (lo + hi) * 0.5;
+        if curve(mid, a.into(), c.into()) < x {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    curve((lo + hi) * 0.5, b.into(), d.into())
+}
+
+struct Track {
+    mode: Mode,
+    restart: Restart,
+    target: Target,
+    times: Vec<f64>,
+    splines: Vec<[f32; 4]>,
+    id: String,
+    node: usize,
+    slot: usize,
+    begin: Option<i64>,
+    dur: i64,
+    repeats: Option<i64>,
+    freeze: bool,
+    values: Vec<Value>,
+}
+impl Track {
+    fn active(&self, age: i64) -> bool {
+        age >= 0 && self.repeats.is_none_or(|n| age / self.dur < n)
+    }
+    fn eval(&self, age: i64) -> Option<Value> {
+        if !self.active(age) {
+            return self.freeze.then(|| *self.values.last().unwrap());
+        }
+        let phase = (age % self.dur) as f64 / self.dur as f64;
+        let i = self.times.partition_point(|&v| v <= phase) - 1;
+        if self.mode == Mode::Discrete {
+            return Some(self.values[i]);
+        }
+        let mut t = (phase - self.times[i]) / (self.times[i + 1] - self.times[i]);
+        if self.mode == Mode::Spline {
+            t = ease(t, self.splines[i])
+        }
+        Some(std::array::from_fn(|j| {
+            let a = self.values[i][j];
+            a + (self.values[i + 1][j] - a) * t as f32
+        }))
+    }
+    fn apply(&self, r: &mut Row, v: Value) {
+        let m = match self.target {
+            Target::Number => {
+                r[self.slot] = v[0];
+                return;
+            }
+            Target::Color => {
+                r[self.slot] = v[0].round() * 65536. + v[1].round() * 256. + v[2].round();
+                return;
+            }
+            Target::Rotate => rotate(v),
+            Target::Translate => [1., 0., 0., 1., v[0], v[1]],
+            Target::Scale => [v[0], 0., 0., v[1], 0., 0.],
+        };
+        r[..6].copy_from_slice(&m)
+    }
+    fn next(&self, age: i64) -> Option<i64> {
+        if age < 0 {
+            return Some(-age);
+        }
+        if !self.active(age) {
+            return None;
+        }
+        if self.mode != Mode::Discrete {
+            return Some(0);
+        }
+        if self.values.len() == 1 {
+            return self
+                .repeats
+                .filter(|_| !self.freeze)
+                .map(|n| n * self.dur - age);
+        }
+        let pos = age % self.dur;
+        let phase = pos as f64 / self.dur as f64;
+        let next = self
+            .times
+            .iter()
+            .find(|&&v| v > phase)
+            .copied()
+            .unwrap_or(1.);
+        // Test the candidate using eval's division. Multiplication can round
+        // an integral key just above its millisecond (0.07 * 100).
+        let mut tick = (next * self.dur as f64).floor() as i64;
+        if (tick as f64 / self.dur as f64) < next {
+            tick += 1;
+        }
+        Some((tick - pos).max(1))
+    }
+}
+
+pub struct Scene {
+    view: [f32; 4],
+    nodes: Vec<Node>,
+    tracks: Vec<Track>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Begin,
+    Rotate(f32),
+    FillOpacity(f32),
+    StrokeOpacity(f32),
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Input<'a> {
+    pub at: i64,
+    pub id: &'a str,
+    pub change: Change,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Wake {
+    Idle,
+    At(i64),
+    Continuous,
+}
+
+pub struct Player {
+    scene: Arc<Scene>,
+    base: Vec<Row>,
+    frame: Vec<Row>,
+    starts: Vec<Option<i64>>,
+    now: i64,
+}
+impl Scene {
+    pub fn parse(xml: &str) -> Result<Arc<Self>, String> {
+        parse::compile(xml).map(Arc::new)
+    }
+    pub fn player(self: &Arc<Self>) -> Player {
+        let base: Vec<_> = self.nodes.iter().map(|n| n.base).collect();
+        Player {
+            scene: self.clone(),
+            frame: base.clone(),
+            base,
+            starts: self.tracks.iter().map(|t| t.begin).collect(),
+            now: 0,
+        }
+    }
+    pub fn path(&self, index: usize) -> Option<&[f32]> {
+        self.nodes.get(index).map(|n| n.path.as_slice())
+    }
+    pub fn cost(&self) -> (usize, usize, usize) {
+        (
+            self.nodes.len(),
+            self.tracks.len(),
+            self.nodes.iter().map(|n| n.path.len()).sum(),
+        )
+    }
+}
+pub const MAX_TIME: i64 = 1_000_000_000_000;
+impl Player {
+    pub fn reset(&mut self) {
+        for (r, n) in self.base.iter_mut().zip(&self.scene.nodes) {
+            *r = n.base
+        }
+        for (s, t) in self.starts.iter_mut().zip(&self.scene.tracks) {
+            *s = t.begin
+        }
+        self.now = 0
+    }
+    pub fn rows(&self) -> &[Row] {
+        &self.frame
+    }
+    fn resolve(&self, e: Input) -> Result<usize, &'static str> {
+        if e.id.is_empty() {
+            return Err("missing id");
+        }
+        if e.change == Change::Begin {
+            return self
+                .scene
+                .tracks
+                .iter()
+                .position(|t| t.id == e.id && t.begin.is_none())
+                .ok_or("expected manual animation id");
+        }
+        let i = self
+            .scene
+            .nodes
+            .iter()
+            .position(|n| n.id == e.id)
+            .ok_or("unknown shape or group id")?;
+        let n = &self.scene.nodes[i];
+        let slot = match e.change {
+            Change::Rotate(a) if n.pivot.is_some() && a.abs() <= 36000. => 0,
+            Change::FillOpacity(v) if n.base[6] != 0. && (0.0..=1.).contains(&v) => 12,
+            Change::StrokeOpacity(v) if n.base[6] != 0. && (0.0..=1.).contains(&v) => 14,
+            _ => return Err("incompatible base property or value out of range"),
+        };
+        if self
+            .scene
+            .tracks
+            .iter()
+            .any(|t| t.node == i && t.slot == slot)
+        {
+            return Err("property already animated");
+        }
+        Ok(i)
+    }
+    pub fn advance(
+        &mut self,
+        time: i64,
+        width: f32,
+        height: f32,
+        batch: &[Input],
+    ) -> Result<Wake, &'static str> {
+        if time < self.now || time > MAX_TIME {
+            return Err("reset before seeking back or reduce time");
+        }
+        if ![width, height].iter().all(|&x| x > 0. && x <= 8192.) {
+            return Err("invalid viewport");
+        }
+        let mut ids = [0; 64];
+        if batch.len() > ids.len() {
+            return Err("split batches above 64 inputs");
+        }
+        let mut prev = self.now;
+        for (e, dest) in batch.iter().zip(&mut ids) {
+            if e.at < prev || e.at > time {
+                return Err("expected ordered events within this frame");
+            }
+            *dest = self.resolve(*e)?;
+            prev = e.at
+        }
+        for (e, i) in batch.iter().zip(ids) {
+            match e.change {
+                Change::Begin => {
+                    let t = &self.scene.tracks[i];
+                    if self.starts[i].is_none_or(|start| match t.restart {
+                        Restart::Always => true,
+                        Restart::Never => false,
+                        Restart::Inactive => !t.active(e.at - start),
+                    }) {
+                        self.starts[i] = Some(e.at)
+                    }
+                }
+                Change::Rotate(angle) => {
+                    let [_, x, y] = self.scene.nodes[i].pivot.unwrap();
+                    self.base[i][..6].copy_from_slice(&rotate([angle, x, y]))
+                }
+                Change::FillOpacity(v) => self.base[i][12] = v,
+                Change::StrokeOpacity(v) => self.base[i][14] = v,
+            }
+        }
+        self.now = time;
+        self.frame.copy_from_slice(&self.base);
+        let mut wake = Wake::Idle;
+        for (t, start) in self.scene.tracks.iter().zip(&self.starts) {
+            let Some(start) = *start else { continue };
+            let age = time - start;
+            if let Some(delay) = t.next(age) {
+                if delay == 0 {
+                    wake = Wake::Continuous
+                } else if wake == Wake::Idle || matches!(wake,Wake::At(before) if time+delay<before)
+                {
+                    wake = Wake::At(time + delay)
+                }
+            }
+            if age >= 0
+                && let Some(value) = t.eval(age)
+            {
+                t.apply(&mut self.frame[t.node], value)
+            }
+        }
+        let [x, y, w, h] = self.scene.view;
+        let s = (width / w).min(height / h);
+        let viewport = [
+            s,
+            0.,
+            0.,
+            s,
+            (width - s * w) * 0.5 - x * s,
+            (height - s * h) * 0.5 - y * s,
+        ];
+        for (i, n) in self.scene.nodes.iter().enumerate() {
+            let parent = n
+                .parent
+                .map_or(viewport, |p| self.frame[p][..6].try_into().unwrap());
+            let local = self.frame[i][..6].try_into().unwrap();
+            self.frame[i][..6].copy_from_slice(&concat(parent, local))
+        }
+        Ok(wake)
+    }
+}

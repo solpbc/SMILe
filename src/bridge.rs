@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+use super::*;
+use std::ffi::{CStr, CString, c_char};
+
+struct Queued {
+    id: [u8; 64],
+    at: i64,
+    change: Change,
+}
+pub struct Smile {
+    player: Option<Player>,
+    error: CString,
+    queue: Vec<Queued>,
+}
+impl Smile {
+    fn fail(&mut self, s: &str) -> i32 {
+        self.error = CString::new(s).unwrap_or_default();
+        self.queue.clear();
+        -2
+    }
+}
+// The C caller owns a unique live handle and valid spans (see smile.h).
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_open(data: *const u8, size: u32) -> *mut Smile {
+    let parsed = if data.is_null() || size > 65536 {
+        Err("expected up to 65536 bytes".into())
+    } else {
+        std::str::from_utf8(unsafe { std::slice::from_raw_parts(data, size as usize) })
+            .map_err(|e| e.to_string())
+            .and_then(Scene::parse)
+    };
+    let mut api = Smile {
+        player: None,
+        error: CString::default(),
+        queue: Vec::with_capacity(64),
+    };
+    match parsed {
+        Ok(s) => api.player = Some(s.player()),
+        Err(e) => {
+            api.fail(&e);
+        }
+    }
+    Box::into_raw(Box::new(api))
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_close(h: *mut Smile) {
+    if !h.is_null() {
+        drop(unsafe { Box::from_raw(h) })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_error(h: &Smile) -> *const c_char {
+    h.error.as_ptr()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_reset(h: &mut Smile) {
+    h.queue.clear();
+    if let Some(p) = &mut h.player {
+        p.reset()
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_span(h: &Smile, index: i32, size: &mut u32) -> *const f32 {
+    *size = 0;
+    let Some(p) = &h.player else {
+        return std::ptr::null();
+    };
+    let data = if index == -1 {
+        p.frame.as_flattened()
+    } else if let Some(path) = p.scene.path(index as usize) {
+        path
+    } else {
+        return std::ptr::null();
+    };
+    *size = data.len() as u32;
+    data.as_ptr()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_queue(
+    h: &mut Smile,
+    at: i64,
+    name: *const c_char,
+    kind: i32,
+    v: f32,
+) -> i32 {
+    if name.is_null() || h.queue.len() >= 64 {
+        return h.fail("missing id or queue full");
+    }
+    let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
+    if bytes.len() > 63 || !bytes.is_ascii() {
+        return h.fail("expected ASCII id up to 63 bytes");
+    }
+    let mut id = [0; 64];
+    id[..bytes.len()].copy_from_slice(bytes);
+    let change = match kind {
+        0 => Change::Begin,
+        1 => Change::Rotate(v),
+        2 => Change::FillOpacity(v),
+        3 => Change::StrokeOpacity(v),
+        _ => return h.fail("unknown event"),
+    };
+    h.queue.push(Queued { id, at, change });
+    0
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_draw(h: &mut Smile, ms: i64, w: f32, height: f32) -> i64 {
+    let Some(p) = &mut h.player else { return -2 };
+    let mut events = [Input {
+        id: "",
+        at: 0,
+        change: Change::Begin,
+    }; 64];
+    for (src, dst) in h.queue.iter().zip(&mut events) {
+        *dst = Input {
+            id: std::str::from_utf8(&src.id).unwrap().trim_end_matches('\0'),
+            at: src.at,
+            change: src.change,
+        }
+    }
+    let result = p.advance(ms, w, height, &events[..h.queue.len()]);
+    h.queue.clear();
+    match result {
+        Ok(Wake::Continuous) => -1,
+        Ok(Wake::At(t)) => t,
+        Ok(Wake::Idle) => 0,
+        Err(e) => h.fail(e) as i64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_sample_preserves_borrowed_frame_and_accepts_retry() {
+        let xml = include_bytes!("../art/gauge.svg");
+        unsafe {
+            let handle = smile_open(xml.as_ptr(), xml.len() as u32);
+            let h = &mut *handle;
+            assert_eq!(smile_draw(h, 0, 200., 200.), 0);
+            let mut count = 0;
+            let ptr = smile_span(h, -1, &mut count);
+            assert_eq!(count as usize, h.player.as_ref().unwrap().rows().len() * 24);
+            let old = std::slice::from_raw_parts(ptr, count as usize).to_vec();
+            assert_eq!(smile_queue(h, 1, c"ping".as_ptr(), 0, 0.), 0);
+            assert_eq!(smile_queue(h, 2, c"hand".as_ptr(), 1, f32::NAN), 0);
+            assert_eq!(smile_draw(h, 50, 200., 200.), -2);
+            assert_eq!(
+                std::slice::from_raw_parts(smile_span(h, -1, &mut count), old.len()),
+                old
+            );
+            assert_eq!(smile_queue(h, 1, c"ping".as_ptr(), 0, 0.), 0);
+            assert_eq!(smile_draw(h, 50, 200., 200.), -1);
+            assert_ne!(
+                std::slice::from_raw_parts(smile_span(h, -1, &mut count), old.len()),
+                old
+            );
+            assert!(smile_span(h, 999, &mut count).is_null());
+            assert_eq!(count, 0);
+            smile_close(handle);
+        }
+    }
+}

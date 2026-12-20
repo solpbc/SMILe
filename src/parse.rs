@@ -1,0 +1,594 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+use super::*;
+use roxmltree::Node as Xml;
+type Res<T> = Result<T, String>;
+fn err(n: Xml, msg: impl std::fmt::Display) -> String {
+    format!(
+        "{} <{}>: {}",
+        n.document().text_pos_at(n.range().start),
+        n.tag_name().name(),
+        msg
+    )
+}
+fn attr<'a>(n: Xml<'a, '_>, k: &str) -> Res<&'a str> {
+    n.attribute(k).ok_or_else(|| err(n, format!("missing {k}")))
+}
+fn attrs(n: Xml, allowed: &str) -> Res<()> {
+    for a in n.attributes() {
+        if a.namespace().is_some()
+            || !(a.name() == "id" || allowed.split_whitespace().any(|k| k == a.name()))
+        {
+            return Err(err(
+                n,
+                format!("unsupported attribute {} (remove it)", a.name()),
+            ));
+        }
+    }
+    Ok(())
+}
+fn number(n: Xml, s: &str, min: f32, max: f32) -> Res<f32> {
+    s.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|x| (min..=max).contains(x))
+        .ok_or_else(|| err(n, format!("expected {min}..{max}, got {s}")))
+}
+fn numbers(n: Xml, s: &str) -> Res<Vec<f32>> {
+    if s.split(',').any(|v| v.trim().is_empty()) {
+        return Err(err(n, "empty number"));
+    }
+    s.split(',')
+        .flat_map(str::split_whitespace)
+        .map(|v| number(n, v, -8192., 8192.))
+        .collect()
+}
+fn paint(n: Xml, s: &str) -> Res<f32> {
+    if s == "none" {
+        return Ok(-1.);
+    }
+    if let Some(rgb) = s.strip_prefix('#')
+        && rgb.len() == 6
+        && rgb.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Ok(u32::from_str_radix(rgb, 16).unwrap() as f32);
+    }
+    Err(err(n, "use #rrggbb or none"))
+}
+fn clock(n: Xml, s: &str) -> Res<i64> {
+    let fail = || err(n, "use seconds or ms with whole millisecond precision");
+    let (v, m) = if let Some(v) = s.strip_suffix("ms") {
+        (v, 1)
+    } else {
+        (s.strip_suffix('s').ok_or_else(fail)?, 1000)
+    };
+    let (whole, frac) = v.split_once('.').unwrap_or((v, ""));
+    if whole.is_empty()
+        || v.ends_with('.')
+        || !whole
+            .bytes()
+            .chain(frac.bytes())
+            .all(|b| b.is_ascii_digit())
+        || frac.trim_end_matches('0').len() > if m == 1 { 0 } else { 3 }
+    {
+        return Err(fail());
+    }
+    let sec = whole.parse::<u32>().map_err(|_| fail())?;
+    let mut ms = i64::from(sec) * m;
+    for (d, f) in frac.bytes().zip([100, 10, 1]) {
+        ms += i64::from(d - b'0') * f
+    }
+    if ms > 86400000 {
+        return Err(fail());
+    }
+    Ok(ms)
+}
+fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
+    let tag = n.tag_name().name();
+    let set = tag == "set";
+    let transform = tag == "animateTransform";
+    let mut keys = "attributeName begin dur repeatCount fill restart to".to_string();
+    if !set {
+        keys.push_str(" from values calcMode keyTimes keySplines")
+    }
+    if transform {
+        keys.push_str(" type")
+    }
+    attrs(n, &keys)?;
+    if n.children().any(|c| c.is_element()) {
+        return Err(err(n, "animation must be empty"));
+    }
+    let name = attr(n, "attributeName")?;
+    let (slot, min, max) = match (name, kind) {
+        ("transform", 0) if transform => (0, -8192., 8192.),
+        ("cx", 1 | 3) | ("x", 4) => (7, -8192., 8192.),
+        ("cy", 1 | 3) | ("y", 4) => (8, -8192., 8192.),
+        ("r", 1) | ("rx", 3) | ("width", 4) => (9, 0., 8192.),
+        ("ry", 3) | ("height", 4) => (10, 0., 8192.),
+        ("fill", 1..=4) => (11, 0., 255.),
+        ("stroke", 1..=4) => (13, 0., 255.),
+        ("fill-opacity", 1..=4) => (12, 0., 1.),
+        ("stroke-opacity", 1..=4) => (14, 0., 1.),
+        ("stroke-width", 1..=4) => (15, 0., 256.),
+        ("stroke-dashoffset", 1..=4) => (21, -8192., 8192.),
+        _ => return Err(err(n, "unsupported animation target")),
+    };
+    if transform && slot != 0 {
+        return Err(err(n, "animateTransform requires group transform"));
+    }
+    let target = if transform {
+        match attr(n, "type")? {
+            "rotate" => Target::Rotate,
+            "scale" => Target::Scale,
+            "translate" => Target::Translate,
+            _ => return Err(err(n, "expected rotate, translate or scale")),
+        }
+    } else if slot == 11 || slot == 13 {
+        Target::Color
+    } else {
+        Target::Number
+    };
+    let dur = clock(n, attr(n, "dur")?)?;
+    if dur == 0 {
+        return Err(err(n, "duration must be positive"));
+    }
+    let begin = match n.attribute("begin").unwrap_or("0s") {
+        "indefinite" if n.attribute("id").is_some() => None,
+        s if s.starts_with('-') => Some(-clock(n, &s[1..])?),
+        s => Some(clock(n, s)?),
+    };
+    let repeats = match n.attribute("repeatCount").unwrap_or("1") {
+        "indefinite" => None,
+        s => Some(
+            s.parse::<i64>()
+                .ok()
+                .filter(|n| (1..=1000000).contains(n))
+                .ok_or_else(|| err(n, "use positive integer repeatCount or indefinite"))?,
+        ),
+    };
+    let freeze = match n.attribute("fill").unwrap_or("remove") {
+        "remove" => false,
+        "freeze" => true,
+        _ => return Err(err(n, "use remove or freeze")),
+    };
+    let restart = match n.attribute("restart").unwrap_or("always") {
+        "never" => Restart::Never,
+        "whenNotActive" => Restart::Inactive,
+        "always" => Restart::Always,
+        _ => return Err(err(n, "invalid restart")),
+    };
+    let mode = if set {
+        Mode::Discrete
+    } else {
+        match n.attribute("calcMode").unwrap_or("linear") {
+            "linear" => Mode::Linear,
+            "discrete" => Mode::Discrete,
+            "spline" => Mode::Spline,
+            _ => return Err(err(n, "expected linear, discrete or spline")),
+        }
+    };
+    let parts = match (
+        n.attribute("values"),
+        n.attribute("from"),
+        n.attribute("to"),
+    ) {
+        (Some(s), None, None) => s.split(';').collect::<Vec<_>>(),
+        (None, Some(a), Some(b)) => vec![a, b],
+        (None, None, Some(b)) if set => vec![b],
+        _ => return Err(err(n, "use values, from and to, or set with to")),
+    };
+    if (!set && parts.len() < 2) || parts.len() > 64 {
+        return Err(err(n, "use 2..64 values"));
+    }
+    let mut values = Vec::new();
+    for s in parts {
+        let value = match target {
+            Target::Number => [number(n, s, min, max)?, 0., 0.],
+            Target::Color => {
+                let c = paint(n, s.trim())? as i32;
+                if c < 0 {
+                    return Err(err(n, "animate solid colours only"));
+                }
+                [(c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
+            }
+            _ => match (&target, numbers(n, s)?.as_slice()) {
+                (Target::Rotate, [a, x, y]) => [*a, *x, *y],
+                (Target::Rotate, [a]) | (Target::Translate, [a]) => [*a, 0., 0.],
+                (Target::Translate, [x, y]) => [*x, *y, 0.],
+                (Target::Scale, [x]) if x.abs() <= 8. => [*x, *x, 0.],
+                (Target::Scale, [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, *y, 0.],
+                _ => return Err(err(n, "bad transform parameters")),
+            },
+        };
+        values.push(value);
+    }
+    let len = values.len();
+    let times = if let Some(keys) = n.attribute("keyTimes") {
+        let times = keys
+            .split(';')
+            .map(|s| {
+                s.trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| (0.0..=1.).contains(x))
+                    .ok_or_else(|| err(n, "invalid keyTimes"))
+            })
+            .collect::<Res<Vec<_>>>()?;
+        if times.len() != len
+            || times[0] != 0.
+            || (mode != Mode::Discrete && times[len - 1] != 1.)
+            || times.windows(2).any(|w| w[0] >= w[1])
+        {
+            return Err(err(n, "keyTimes must increase from zero and match values"));
+        }
+        times
+    } else {
+        let count = if mode == Mode::Discrete { len } else { len - 1 };
+        (0..len).map(|i| i as f64 / count as f64).collect()
+    };
+    let mut splines = Vec::new();
+    if mode == Mode::Spline {
+        for part in attr(n, "keySplines")?.split(';') {
+            let pts = numbers(n, part)?;
+            if pts.iter().any(|v| !(0.0..=1.).contains(v)) {
+                return Err(err(n, "spline points outside 0..1"));
+            }
+            splines.push(
+                pts.try_into()
+                    .map_err(|_| err(n, "expected four spline controls"))?,
+            )
+        }
+        if splines.len() != len - 1 {
+            return Err(err(n, "one spline per interval"));
+        }
+    } else if n.has_attribute("keySplines") {
+        return Err(err(n, "keySplines needs spline mode"));
+    }
+    Ok(Track {
+        mode,
+        restart,
+        target,
+        times,
+        splines,
+        id: n.attribute("id").unwrap_or("").into(),
+        node: i,
+        slot,
+        begin,
+        dur,
+        repeats,
+        freeze,
+        values,
+    })
+}
+// Validate before the simplifying iterator allocates cubics or skips closes.
+fn check_path(n: Xml, d: &str) -> Res<()> {
+    use svgtypes::PathSegment::*;
+    let mut pos = (0., 0.);
+    let mut start = pos;
+    let mut closed = false;
+    for (i, segment) in svgtypes::PathParser::from(d).enumerate() {
+        if i >= 1024 {
+            return Err(err(n, "budget: over 1024 path commands"));
+        }
+        let seg = segment.map_err(|e| err(n, e))?;
+        let end = |abs: bool, x: f64, y: f64| if abs { (x, y) } else { (pos.0 + x, pos.1 + y) };
+        pos = match seg {
+            MoveTo { abs, x, y } => {
+                start = end(abs, x, y);
+                start
+            }
+            ClosePath { .. } => {
+                if closed {
+                    return Err(err(n, "remove repeated closes"));
+                }
+                start
+            }
+            HorizontalLineTo { abs, x } => (end(abs, x, 0.).0, pos.1),
+            VerticalLineTo { abs, y } => (pos.0, end(abs, 0., y).1),
+            EllipticalArc {
+                abs,
+                rx,
+                ry,
+                x_axis_rotation: angle,
+                x,
+                y,
+                ..
+            } => {
+                let to = end(abs, x, y);
+                if !(0.01..=8192.).contains(&rx)
+                    || !(0.01..=8192.).contains(&ry)
+                    || angle.abs() > 8192.
+                {
+                    return Err(err(
+                        n,
+                        "arc radii must be 0.01..8192 and rotation within 8192 degrees",
+                    ));
+                }
+                let (sin, cos) = angle.to_radians().sin_cos();
+                let (dx, dy) = ((pos.0 - to.0) / 2., (pos.1 - to.1) / 2.);
+                let correction = ((cos * dx + sin * dy) / rx).hypot((cos * dy - sin * dx) / ry);
+                if !correction.is_finite() || correction * rx.max(ry) > 8192. {
+                    return Err(err(n, "budget: corrected arc radius exceeds 8192"));
+                }
+                to
+            }
+            LineTo { abs, x, y }
+            | CurveTo { abs, x, y, .. }
+            | SmoothCurveTo { abs, x, y, .. }
+            | Quadratic { abs, x, y, .. }
+            | SmoothQuadratic { abs, x, y } => end(abs, x, y),
+        };
+        closed = matches!(seg, ClosePath { .. });
+        if !(pos.0.abs() <= 8192. && pos.1.abs() <= 8192.) {
+            return Err(err(n, "path endpoint outside range"));
+        }
+    }
+    Ok(())
+}
+fn path(n: Xml, d: &str) -> Res<Vec<f32>> {
+    check_path(n, d)?;
+    use svgtypes::SimplePathSegment::*;
+    let mut p = Vec::new();
+    for s in svgtypes::SimplifyingPathParser::from(d) {
+        match s.map_err(|e| err(n, e))? {
+            MoveTo { x, y } => p.extend([0., x as f32, y as f32]),
+            LineTo { x, y } => p.extend([1., x as f32, y as f32]),
+            CurveTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => p.extend([
+                2., x1 as f32, y1 as f32, x2 as f32, y2 as f32, x as f32, y as f32,
+            ]),
+            Quadratic { x1, y1, x, y } => p.extend([3., x1 as f32, y1 as f32, x as f32, y as f32]),
+            ClosePath => p.push(4.),
+        }
+        if p.len() > 4096 {
+            return Err(err(n, "budget: simplify path"));
+        }
+    }
+    if p.is_empty() || !p.iter().all(|x| x.abs() <= 8192.) {
+        return Err(err(n, "empty or out-of-range path"));
+    }
+    Ok(p)
+}
+impl Scene {
+    fn visit(&mut self, n: Xml, parent: Option<usize>, depth: usize) -> Res<()> {
+        if depth > 12 || self.nodes.len() >= 256 {
+            return Err(err(n, "budget: reduce nesting or marks"));
+        }
+        let mut row = [0.; 24];
+        row[..6].copy_from_slice(&ID);
+        let mut pivot = None;
+        let mut p = vec![];
+        let coord = |k: &str| number(n, n.attribute(k).unwrap_or("0"), -8192., 8192.);
+        let (kind, extra) = match n.tag_name().name() {
+            "g" => (0, "transform"),
+            "circle" => {
+                row[7] = coord("cx")?;
+                row[8] = coord("cy")?;
+                row[9] = number(n, attr(n, "r")?, 0., 8192.)?;
+                (1, "cx cy r")
+            }
+            "ellipse" => {
+                row[7] = coord("cx")?;
+                row[8] = coord("cy")?;
+                row[9] = number(n, attr(n, "rx")?, 0., 8192.)?;
+                row[10] = number(n, attr(n, "ry")?, 0., 8192.)?;
+                (3, "cx cy rx ry")
+            }
+            "rect" => {
+                row[7] = coord("x")?;
+                row[8] = coord("y")?;
+                row[9] = number(n, attr(n, "width")?, 0., 8192.)?;
+                row[10] = number(n, attr(n, "height")?, 0., 8192.)?;
+                row[23] = number(n, n.attribute("rx").unwrap_or("0"), 0., 8192.)?;
+                (4, "x y width height rx")
+            }
+            "polygon" | "polyline" => {
+                let v = numbers(n, attr(n, "points")?)?;
+                if v.len() < 4 || v.len() % 2 != 0 || v.len() > 2048 {
+                    return Err(err(n, "use 2..1024 points"));
+                }
+                for (j, xy) in v.as_chunks::<2>().0.iter().enumerate() {
+                    p.extend([if j == 0 { 0. } else { 1. }, xy[0], xy[1]])
+                }
+                if n.tag_name().name() == "polygon" {
+                    p.push(4.)
+                }
+                (2, "points")
+            }
+            "line" => {
+                p = vec![
+                    0.,
+                    coord("x1")?,
+                    coord("y1")?,
+                    1.,
+                    coord("x2")?,
+                    coord("y2")?,
+                ];
+                (2, "x1 y1 x2 y2")
+            }
+            "path" => {
+                p = path(n, attr(n, "d")?)?;
+                (2, "d")
+            }
+            _ => return Err(err(n, "unsupported element, convert to a path")),
+        };
+        row[6] = kind as f32;
+        attrs(
+            n,
+            &format!(
+                "{extra} fill stroke fill-opacity stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit fill-rule stroke-dasharray stroke-dashoffset"
+            ),
+        )?;
+        if let Some(i) = parent {
+            row[11..23].copy_from_slice(&self.nodes[i].base[11..23])
+        } else {
+            row[22] = 4.;
+            row[11..16].copy_from_slice(&[0., 1., -1., 1., 1.])
+        }
+        for (k, j) in [("fill", 11), ("stroke", 13)] {
+            if let Some(s) = n.attribute(k) {
+                row[j] = paint(n, s)?
+            }
+        }
+        for (k, j, max) in [
+            ("fill-opacity", 12, 1.),
+            ("stroke-opacity", 14, 1.),
+            ("stroke-width", 15, 256.),
+        ] {
+            if let Some(s) = n.attribute(k) {
+                row[j] = number(n, s, 0., max)?
+            }
+        }
+        for (key, index, allowed) in [
+            ("stroke-linecap", 16, "butt round square"),
+            ("stroke-linejoin", 17, "miter round bevel"),
+            ("fill-rule", 18, "nonzero evenodd"),
+        ] {
+            if let Some(v) = n.attribute(key) {
+                row[index] = allowed
+                    .split_whitespace()
+                    .position(|k| v == k)
+                    .ok_or_else(|| err(n, format!("use {allowed}")))?
+                    as f32
+            }
+        }
+        if let Some(v) = n.attribute("stroke-miterlimit") {
+            row[22] = number(n, v, 1., 64.)?
+        }
+        if let Some(v) = n.attribute("stroke-dashoffset") {
+            row[21] = number(n, v, -8192., 8192.)?
+        }
+        if let Some(v) = n.attribute("stroke-dasharray") {
+            if v == "none" {
+                row[19..21].fill(0.)
+            } else {
+                let dash = numbers(n, v)?;
+                if dash.len() != 2 || dash.iter().any(|x| *x < 1.) {
+                    return Err(err(n, "expected dash and gap of at least 1"));
+                }
+                row[19..21].copy_from_slice(&dash)
+            }
+        }
+        if let Some(s) = n.attribute("transform") {
+            let args = s
+                .strip_suffix(')')
+                .and_then(|s| s.split_once('('))
+                .ok_or_else(|| err(n, "use one transform per group"))?;
+            let v = numbers(n, args.1)?;
+            let m = match (args.0, v.as_slice()) {
+                ("rotate", [a, x, y]) => {
+                    pivot = Some([*a, *x, *y]);
+                    rotate([*a, *x, *y])
+                }
+                ("rotate", [a]) => {
+                    pivot = Some([*a, 0., 0.]);
+                    rotate([*a, 0., 0.])
+                }
+                ("translate", [x, y]) => [1., 0., 0., 1., *x, *y],
+                ("translate", [x]) => [1., 0., 0., 1., *x, 0.],
+                ("scale", [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, 0., 0., *y, 0., 0.],
+                ("matrix", [a, b, c, d, e, f]) if [a, b, c, d].iter().all(|x| x.abs() <= 4.) => {
+                    [*a, *b, *c, *d, *e, *f]
+                }
+                ("scale", [s]) if s.abs() <= 8. => [*s, 0., 0., *s, 0., 0.],
+                _ => return Err(err(n, "unsupported transform or arity")),
+            };
+            row[..6].copy_from_slice(&m)
+        }
+        let i = self.nodes.len();
+        self.nodes.push(Node {
+            id: n.attribute("id").unwrap_or("").into(),
+            parent,
+            base: row,
+            pivot,
+            path: p,
+        });
+        for c in n.children().filter(Xml::is_element) {
+            if matches!(c.tag_name().name(), "animate" | "animateTransform" | "set") {
+                let t = track(c, i, kind)?;
+                if self.tracks.len() >= 128 {
+                    return Err(err(c, "budget: over 128 tracks"));
+                }
+                if self.tracks.iter().any(|o| o.node == i && o.slot == t.slot) {
+                    return Err(err(c, "multiple writers"));
+                }
+                self.tracks.push(t)
+            } else if kind == 0 {
+                self.visit(c, Some(i), depth + 1)?
+            } else {
+                return Err(err(c, "only animations inside a mark"));
+            }
+        }
+        Ok(())
+    }
+}
+pub fn compile(xml: &str) -> Res<Scene> {
+    if xml.len() > 65536 {
+        return Err("budget: SVG exceeds 65536 bytes".into());
+    }
+    if xml.contains("<!DOCTYPE") {
+        return Err("remove DTD".into());
+    }
+    let doc = roxmltree::Document::parse_with_options(
+        xml,
+        roxmltree::ParsingOptions {
+            nodes_limit: 2048,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let mut ids = std::collections::HashSet::new();
+    for n in doc.descendants() {
+        if n.is_pi() || (n.is_text() && !n.text().unwrap().trim().is_empty()) {
+            return Err(err(n, "remove text and processing instructions"));
+        }
+        if !n.is_element() {
+            continue;
+        }
+        if n.tag_name().namespace() != Some("http://www.w3.org/2000/svg") {
+            return Err(err(n, "expected SVG namespace"));
+        }
+        if let Some(id) = n.attribute("id")
+            && (id.is_empty()
+                || id.len() > 63
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                || !ids.insert(id))
+        {
+            return Err(err(n, "invalid or duplicate id"));
+        }
+    }
+    let root = doc.root_element();
+    if root.tag_name().name() != "svg" {
+        return Err(err(root, "expected svg"));
+    }
+    attrs(root, "viewBox")?;
+    let view: [f32; 4] = numbers(root, attr(root, "viewBox")?)?
+        .try_into()
+        .map_err(|_| err(root, "expected four viewBox numbers"))?;
+    if view[2] < 1. || view[3] < 1. {
+        return Err(err(root, "viewBox dimensions must be >=1"));
+    }
+    let mut scene = Scene {
+        view,
+        nodes: vec![],
+        tracks: vec![],
+    };
+    for n in root.children().filter(Xml::is_element) {
+        scene.visit(n, None, 1)?
+    }
+    if scene.nodes.is_empty() {
+        return Err(err(root, "empty drawing"));
+    }
+    if scene.cost().2 > 16384 {
+        return Err(err(root, "budget: simplify paths"));
+    }
+    Ok(scene)
+}

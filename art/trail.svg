@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <circle cx="100" cy="100" r="98" fill="#153948"/>
+  <g id="hand" transform="rotate(-55 100 100)">
+    <circle cx="100" cy="50" r="11" fill="#ffbe63"/>
+  </g>
+  <path d="M12 116L68 45L110 98L142 68L190 125L130 163L52 165Z" fill="#518e92"/>
+  <path d="M48 70L68 45L89 72L69 64L62 70Z M128 81L142 68L155 84L139 78Z" fill="#fff2d4"/>
+  <path d="M12 116 Q55 87 115 114L178 103Q171 175 102 185Q34 179 12 116Z" fill="#22625d"/>
+  <path d="M77 170C164 148 55 143 69 125S134 132 142 106" fill="none" stroke="#f2dfae" stroke-width="5"/>
+  <circle cx="77" cy="170" r="5" fill="#ffbe63"/>
+  <path d="M142 107V82" stroke="#fff2d4" stroke-width="3"/>
+  <path d="M143 82L164 89L143 96Z" fill="#ff8951"/>
+  <circle cx="142" cy="106" r="2" fill="none" stroke="#ffbe63" stroke-width="3">
+    <animate id="ping" attributeName="r" begin="indefinite" values="3;18" dur="100ms" repeatCount="2"/>
+  </circle>
+</svg>

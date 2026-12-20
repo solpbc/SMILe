@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+import SwiftUI
+
+final class Player {
+    enum Property: Int32 { case begin, rotate, fillOpacity, strokeOpacity }
+    struct Failure: Error { let reason: String }
+    private let handle: OpaquePointer
+    var rebuildPaths = false
+    private let paths: [Path?]
+
+    init(_ data: Data) throws {
+        guard data.count <= 65536, let h = data.withUnsafeBytes({
+            smile_open($0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count))
+        }) else { throw Failure(reason: "Expected up to 65536 bytes") }
+        let message = String(cString: smile_error(h))
+        if !message.isEmpty {
+            smile_close(h)
+            throw Failure(reason: message)
+        }
+        handle = h
+        var count: UInt32 = 0
+        _ = smile_span(h, -1, &count)
+        paths = (0..<Int(count)/24).map { Self.path(h, $0) }
+    }
+    private static func path(_ h: OpaquePointer, _ index: Int) -> Path? {
+            var n: UInt32 = 0
+            let raw = smile_span(h, Int32(index), &n)!
+            if n == 0 { return nil }
+            var path = Path()
+            var i = 0
+            func point() -> CGPoint {
+                defer { i += 2 }
+                return CGPoint(x: CGFloat(raw[i]), y: CGFloat(raw[i+1]))
+            }
+            while i < Int(n) {
+                let op = raw[i]
+                i += 1
+                switch op {
+                case 0: path.move(to: point())
+                case 1: path.addLine(to: point())
+                case 2:
+                    let a = point(), b = point()
+                    path.addCurve(to: point(), control1: a, control2: b)
+                case 3:
+                    let a = point()
+                    path.addQuadCurve(to: point(), control: a)
+                case 4: path.closeSubpath()
+                default: preconditionFailure("Unknown path command")
+                }
+            }
+        return path
+    }
+    deinit { smile_close(handle) }
+    func reset() { smile_reset(handle) }
+    func input(_ ms: Int64, _ id: String, _ kind: Property, _ value: Float = 0) throws {
+        let status = id.utf8.contains(0) ? smile_queue(handle, ms, nil, kind.rawValue, value)
+            : smile_queue(handle, ms, id, kind.rawValue, value)
+        guard status == 0 else {
+            throw Failure(reason: String(cString: smile_error(handle)))
+        }
+    }
+    func draw(_ context: GraphicsContext, _ ms: Int64, _ size: CGSize) throws -> Int64 {
+        let wake = smile_draw(handle, ms, Float(size.width), Float(size.height))
+        if wake < -1 { throw Failure(reason: String(cString: smile_error(handle))) }
+        var n: UInt32 = 0
+        let rows = smile_span(handle, -1, &n)!
+        for index in paths.indices {
+            let row = rows.advanced(by: index*24)
+            func f(_ i: Int) -> CGFloat { CGFloat(row[i]) }
+            if row[6] == 0 { continue }
+            var c = context
+            c.concatenate(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5)))
+            let x = f(7), y = f(8), r = f(9)
+            let b = row[6] == 1 ? r : f(10)
+            let path: Path
+            if let cached = (rebuildPaths && row[6] == 2 ? Self.path(handle, index) : paths[index]) { path = cached }
+            else if r == 0 || b == 0 { continue }
+            else if row[6] == 4 {
+                path = Path(roundedRect: CGRect(x: x, y: y, width: r, height: b),
+                            cornerSize: CGSize(width: min(f(23),r/2), height: min(f(23),b/2)))
+            } else {
+                path = Path(ellipseIn: CGRect(x: x-r, y: y-b, width: r*2, height: b*2))
+            }
+            func ink(_ i: Int) -> GraphicsContext.Shading {
+                let rgb = Int(row[i])
+                return .color(Color(.sRGB, red: Double(rgb >> 16)/255, green: Double(rgb >> 8 & 255)/255,
+                                    blue: Double(rgb & 255)/255, opacity: Double(row[i+1])))
+            }
+            if row[11] >= 0 && row[12] > 0 { c.fill(path, with: ink(11), style: FillStyle(eoFill: row[18] == 1)) }
+            if row[13] >= 0 && row[14] > 0 && row[15] > 0 {
+                c.stroke(path, with: ink(13), style: StrokeStyle(lineWidth: f(15),
+                    lineCap: [.butt, .round, .square][Int(row[16])],
+                    lineJoin: [.miter, .round, .bevel][Int(row[17])],
+                    miterLimit: f(22), dash: row[19] > 0 ? [f(19), f(20)] : [], dashPhase: f(21)))
+            }
+        }
+        return wake
+    }
+}

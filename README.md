@@ -1,0 +1,34 @@
+# SMILe
+
+SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust reads the drawing and calculates each pose. SwiftUI Canvas and Android Canvas draw it. The app supplies time and can move a gauge needle while an animation pulses at its tip.
+
+This is an experimental source library. The examples target watchOS and Wear OS. Build the adapters from the same checkout as the Rust core.
+
+## Try a drawing
+
+Install Rust 1.88 or later with Cargo, rustfmt and Clippy, plus Make. From the repository root, run
+
+```sh
+make install
+cargo run --bin check -- art/*.svg
+make ci
+```
+
+The checker reports the size of each scene and stops at the first error. Open [the harbour](art/harbour.svg) in a browser to see its own clock run. The [gauge](art/gauge.svg) and [trail guide](art/trail.svg) wait for input. [Build and run the watch demos](docs/watches.md) to try a tap.
+
+## Drive the gauge
+
+```rust
+use smile::{Change, Input, Scene};
+let scene = Scene::parse(include_str!("art/gauge.svg")).unwrap();
+let mut player = scene.player();
+let wake = player.advance(1060, 200., 200., &[
+    Input { at: 1000, id: "ping", change: Change::Begin },
+    Input { at: 1020, id: "hand", change: Change::Rotate(37.) },
+]).unwrap();
+let frame = player.rows();
+```
+
+At 1060 ms the ring has a radius of 8 and the hand points 37° clockwise from noon. A second start at 1070 ms restarts the ring. The hand stays put.
+
+See the [frame layout and timing rules](docs/profile.md), [contribution guide](CONTRIBUTING.md) and [security contact](SECURITY.md). SMILe uses the [MIT license](LICENSE). See [dependency licenses](NOTICES.txt) when distributing a build.

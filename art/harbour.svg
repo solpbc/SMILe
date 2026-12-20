@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <circle cx="100" cy="100" r="98" fill="#15203d"/>
+  <ellipse cx="100" cy="105" rx="72" ry="48" fill="#284677">
+    <animate attributeName="ry" values="48;65;48" keyTimes="0;0.4;1" calcMode="spline" keySplines="0.4 0 0.2 1;0.4 0 0.2 1" dur="2s" repeatCount="indefinite"/>
+    <animate attributeName="fill" from="#284677" to="#9c5367" dur="1.5s" fill="freeze"/>
+  </ellipse>
+  <g id="hand" transform="rotate(-55 100 100)">
+    <circle cx="100" cy="49" r="13" fill="#ffc658"/>
+  </g>
+  <g stroke="#6fe5dd" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <polyline points="27,119 51,115 75,119 99,115 123,119 147,115 171,119"/>
+    <path d="M49 143 Q59 136 69 143 T89 143 T109 143 T129 143 T149 143" stroke-dasharray="9 6">
+      <animate attributeName="stroke-dashoffset" values="0;15" dur="0.75s" repeatCount="indefinite"/>
+    </path>
+  </g>
+  <g>
+    <animateTransform attributeName="transform" type="translate" begin="-0.25s" values="-18 0;18 0;-18 0" dur="2s" repeatCount="indefinite"/>
+    <polygon points="65,104 135,104 122,119 77,119" fill="#ff9558"/>
+    <polygon points="99,60 99,100 68,100" fill="#fff4ce"/>
+    <polygon points="104,75 124,100 104,100" fill="#ffcf84"/>
+  </g>
+  <g fill="#ffce86">
+    <rect x="73" y="167" width="14" height="6" rx="3">
+      <set attributeName="fill" begin="1s" dur="0.2s" to="#ffffff"/>
+    </rect>
+    <rect x="93" y="167" width="14" height="6" rx="3">
+      <animate attributeName="fill-opacity" calcMode="discrete" values="1;0.2;0.7" dur="1.5s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="113" y="167" width="14" height="6" rx="3"/>
+  </g>
+  <circle cx="100" cy="100" r="0" fill="none" stroke="#ffffff" stroke-width="2">
+    <animate id="ping" attributeName="r" begin="indefinite" values="3;24" dur="100ms" restart="whenNotActive"/>
+  </circle>
+</svg>

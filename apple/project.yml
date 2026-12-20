@@ -1,0 +1,24 @@
+name: SMILe
+targets:
+  Demo:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: .
+        excludes: ["project.yml", "build.sh"]
+      - path: ../art
+        buildPhase: resources
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.solpbc.smile
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_WKApplication: YES
+      INFOPLIST_KEY_WKWatchOnly: YES
+      SWIFT_OBJC_BRIDGING_HEADER: ../smile.h
+      SWIFT_VERSION: "5.0"
+      OTHER_LDFLAGS: ["$(inherited)", "-lsmile"]
+      LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../target/$(PLATFORM_NAME)"]
+      SKIP_INSTALL: NO
+      CODE_SIGNING_ALLOWED: NO
+      CURRENT_PROJECT_VERSION: 1
+      MARKETING_VERSION: "0.1"

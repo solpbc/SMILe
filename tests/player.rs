@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+use smile::*;
+const GAUGE: &str = include_str!("../art/gauge.svg");
+fn xml(body: &str) -> String {
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">{body}</svg>"#)
+}
+fn event(at: i64, id: &str, change: Change) -> Input<'_> {
+    Input { at, id, change }
+}
+
+#[test]
+fn host_and_child_keep_separate_time() {
+    let s = Scene::parse(GAUGE).unwrap();
+    let mut p = s.player();
+    let mut q = s.player();
+    let batch = [
+        event(1000, "ping", Change::Begin),
+        event(1020, "hand", Change::Rotate(37.)),
+    ];
+    for _ in 0..2 {
+        p.reset();
+        q.reset();
+        for t in 0..=1060 {
+            let events = match t {
+                1000 => &batch[..1],
+                1020 => &batch[1..],
+                _ => &[],
+            };
+            q.advance(t, 200., 200., events).unwrap();
+        }
+        assert_eq!(p.advance(1060, 200., 200., &batch), Ok(Wake::Continuous));
+        assert_eq!(p.rows(), q.rows());
+        let pulse = p
+            .rows()
+            .iter()
+            .position(|r| r[6] == 1. && r[8] == 50.)
+            .unwrap();
+        let pose = p.rows()[pulse];
+        assert_eq!(pose[9], 8.);
+        assert!((pose[1] - 37f32.to_radians().sin()).abs() < 0.00001);
+        p.advance(1090, 200., 200., &[event(1070, "ping", Change::Begin)])
+            .unwrap();
+        assert_eq!(p.rows()[pulse][9], 4.);
+        assert_eq!(&p.rows()[pulse][..6], &pose[..6]);
+        assert_eq!(q.rows()[pulse][9], 8.);
+        for (t, expected) in [(1170, 2.), (1270, 12.)] {
+            p.advance(t, 200., 200., &[]).unwrap();
+            assert_eq!(p.rows()[pulse][9], expected);
+        }
+    }
+}
+#[test]
+fn delayed_repeat_remove() {
+    let mut p=Scene::parse(&xml(r#"<circle r="7"><animate attributeName="r" begin="0.1s" values="1;9" dur="10ms" repeatCount="2"/></circle>"#)).unwrap().player();
+    for (t, r, w) in [
+        (99, 7., Wake::At(100)),
+        (100, 1., Wake::Continuous),
+        (105, 5., Wake::Continuous),
+        (110, 1., Wake::Continuous),
+        (120, 7., Wake::Idle),
+    ] {
+        assert_eq!(p.advance(t, 200., 200., &[]), Ok(w));
+        assert_eq!(p.rows()[0][9], r)
+    }
+}
+#[test]
+fn atomic_invalid_batches() {
+    let s = Scene::parse(GAUGE).unwrap();
+    let mut p = s.player();
+    let mut q = s.player();
+    p.advance(4, 200., 200., &[]).unwrap();
+    let a = event(5, "hand", Change::Rotate(10.));
+    for bad in [
+        event(4, "ping", Change::Begin),
+        event(6, "hand", Change::Begin),
+        event(7, "hand", Change::Rotate(f32::NAN)),
+        event(11, "ping", Change::Begin),
+    ] {
+        assert!(p.advance(10, 200., 200., &[a, bad]).is_err());
+    }
+    assert!(p.advance(10, 200., 200., &[a; 65]).is_err());
+    assert!(p.advance(3, 200., 200., &[]).is_err());
+    p.advance(10, 200., 200., &[]).unwrap();
+    q.advance(10, 200., 200., &[]).unwrap();
+    assert_eq!(p.rows(), q.rows());
+}
+#[test]
+fn asymmetric_view() {
+    let mut p=Scene::parse(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 20 100 50"><g transform="translate(10 20)"><g transform="rotate(90 5 5)"><circle cx="5" cy="0" r="1"/></g></g></svg>"#).unwrap().player();
+    p.advance(0, 300., 200., &[]).unwrap();
+    let r = p.rows()[2];
+    assert!((r[0] * 5. + r[4] - 30.).abs() < 0.001);
+    assert!((r[1] * 5. + r[5] - 40.).abs() < 0.001);
+}
+#[test]
+fn reject_neighbours() {
+    for bad in [
+        r#"<script/>"#,
+        r#"<circle r="NaN"/>"#,
+        r#"<circle r="-1"/>"#,
+        r#"<g id="x"/><g id="x"/>"#,
+        r#"<g style="display:none"/>"#,
+        r#"<path d="M0,0X"/>"#,
+        r#"<g xmlns="urn:other"/>"#,
+        r#"<circle r="0"><animate attributeName="r" values="1;2" dur="0.0001s"/></circle>"#,
+    ] {
+        assert!(Scene::parse(&xml(bad)).is_err(), "{bad}");
+    }
+}
+#[test]
+fn lifetime_and_budgets() {
+    let h = r#"<circle r="4"><animate attributeName="r" values="0;10" dur="2s" repeatCount="indefinite"/></circle>"#;
+    assert!(Scene::parse(&xml(&h.repeat(129))).is_err());
+    let mut p = Scene::parse(&xml(&h.repeat(128))).unwrap().player();
+    let ptr = p.rows().as_ptr();
+    for i in 0..10000 {
+        p.advance(i * 100, 360., 360., &[]).unwrap();
+    }
+    assert_eq!(p.rows().as_ptr(), ptr);
+    assert_eq!(p.rows()[127][9], 9.5);
+}
+
+#[test]
+fn restart_rules() {
+    for (mode, expected) in [
+        ("always", [4., 4.]),
+        ("whenNotActive", [9., 4.]),
+        ("never", [9., 12.]),
+    ] {
+        let mut p=Scene::parse(&xml(&format!(r#"<circle r="0"><animate id="ping" begin="indefinite" attributeName="r" restart="{mode}" values="2;12" dur="100ms" fill="freeze"/></circle>"#))).unwrap().player();
+        for (t, at, value) in [(10, 10, 2.), (80, 60, expected[0]), (220, 200, expected[1])] {
+            p.advance(t, 200., 200., &[event(at, "ping", Change::Begin)])
+                .unwrap();
+            assert_eq!(p.rows()[0][9], value, "{mode}")
+        }
+    }
+}
+#[test]
+fn discrete_set_and_spline() {
+    let mut p=Scene::parse(&xml(r#"<circle r="1">
+    <animate attributeName="r" values="0;10" dur="1s" calcMode="spline" keySplines="0.42 0 1 1" fill="freeze"/>
+    <animate attributeName="cx" values="10;20;30" keyTimes="0;0.1;0.7" calcMode="discrete" dur="2s"/>
+    <set attributeName="cy" begin="1s" dur="100ms" to="9"/></circle>"#)).unwrap().player();
+    p.advance(500, 100., 100., &[]).unwrap();
+    assert!((p.rows()[0][9] - 3.15357).abs() < 0.001);
+    assert_eq!(p.rows()[0][7], 20.);
+    assert_eq!(p.advance(1000, 100., 100., &[]), Ok(Wake::At(1100)));
+    assert_eq!(p.rows()[0][8], 9.);
+    assert_eq!(p.advance(1100, 100., 100., &[]), Ok(Wake::At(1400)));
+    assert_eq!(p.rows()[0][8], 0.);
+    assert_eq!(p.advance(1400, 100., 100., &[]), Ok(Wake::At(2000)));
+    assert_eq!(p.rows()[0][7], 30.);
+    assert_eq!(p.advance(2000, 100., 100., &[]), Ok(Wake::Idle));
+}
+#[test]
+fn styles_geometry_and_collisions() {
+    let mut p = Scene::parse(&xml(
+        r##"<g id="p" transform="rotate(5)" fill="#ff0044" stroke-linecap="square">
+    <animateTransform attributeName="transform" type="scale" values="1;3" dur="1s" begin="-500ms"/>
+    <rect x="1" y="2" width="8" height="12" rx="3" id="r">
+    <animate attributeName="fill-opacity" from="0" to="1" dur="1s"/></rect>
+    <polygon points="0,0 1,0 1,1"/><polyline points="0 0 2 4"/>
+    <path d="m0 0h3v2a1 1 0 0 0 3 4s2 3 5 8t6 7z"/></g>"##,
+    ))
+    .unwrap()
+    .player();
+    for e in [
+        event(0, "p", Change::Rotate(0.)),
+        event(0, "r", Change::FillOpacity(0.5)),
+    ] {
+        assert_eq!(
+            p.advance(0, 200., 200., &[e]),
+            Err("property already animated")
+        )
+    }
+    p.advance(0, 200., 200., &[]).unwrap();
+    assert_eq!(p.rows()[1][0], 2.);
+    assert_eq!(p.rows()[1][11], 0xff0044 as f32);
+    assert_eq!(p.rows()[1][16], 2.);
+    assert_eq!(p.rows()[1][23], 3.);
+    assert_eq!(p.rows()[1][12], 0.);
+}
+#[test]
+fn invalid_feature_combinations() {
+    for bad in [
+        r#"<rect width="-3" height="1"/>"#,
+        r#"<polygon points="0,1,2"/>"#,
+        r#"<ellipse rx="3"/>"#,
+        r#"<g stroke-linejoin="arcs"/>"#,
+        r#"<g stroke-dasharray="0 0"/>"#,
+        r#"<g transform="scale(99)"/>"#,
+        r#"<g><animateTransform attributeName="transform" type="rotate" values="0;1 2" dur="1s"/></g>"#,
+        r#"<circle r="2"><set attributeName="r" to="2" dur="1s"/><animate attributeName="r" from="2" to="3" dur="1s"/></circle>"#,
+    ] {
+        assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
+    }
+    for bad in [
+        "restart='sometimes'",
+        "calcMode='paced'",
+        "keyTimes='0;0.9'",
+        "keyTimes='0;NaN'",
+        "keySplines='0 0 1 1'",
+        "calcMode='spline' keySplines='0 1 2 3'",
+        "additive='sum'",
+        "begin='button.click'",
+    ] {
+        assert!(
+            Scene::parse(&xml(&format!(
+                "<circle r='1'><animate attributeName='r' dur='1s' values='1;3' {bad}/></circle>"
+            )))
+            .is_err(),
+            "{bad}"
+        )
+    }
+}
+#[test]
+fn integer_wake_matches_dense_sampling() {
+    let s=Scene::parse(&xml(r#"<circle r="1"><animate attributeName="r" calcMode="discrete" keyTimes="0;0.07;0.08" values="1;2;3" dur="100ms"/></circle>"#)).unwrap();
+    let mut p = s.player();
+    let mut q = s.player();
+    let mut next = Wake::At(0);
+    for t in 0..=100 {
+        if next == Wake::At(t) {
+            next = p.advance(t, 100., 100., &[]).unwrap()
+        }
+        q.advance(t, 100., 100., &[]).unwrap();
+        assert_eq!(p.rows(), q.rows());
+        if t == 7 {
+            assert_eq!(p.rows()[0][9], 2.)
+        }
+    }
+}
+#[test]
+fn bound_before_path_expansion() {
+    for d in [
+        "M0 0zZ",
+        "M0 0A8192 1 0 0 0 0 8000",
+        "M0 0A1 1e-30 0 0 0 0 10",
+        &format!("M0 0{}", "L1 0".repeat(1024)),
+    ] {
+        assert!(Scene::parse(&xml(&format!("<path d='{d}'/>"))).is_err())
+    }
+}
