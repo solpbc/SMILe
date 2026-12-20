@@ -2,11 +2,15 @@
 
 SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust reads the drawing and calculates each pose. SwiftUI Canvas and Android Canvas draw it. The app supplies time and can move a gauge needle while an animation pulses at its tip.
 
-This is an experimental source library. The examples target watchOS and Wear OS. Build the adapters from the same checkout as the Rust core.
+[Embed the player](docs/embed.md) as a local Swift package, an Android AAR, a Rust crate or a C library. Build both watch packages from source. The player uses system fonts and embedded PNGs. It loads no external resources and runs no scripts.
+
+[![A sailboat under a crescent moon](art/voyage.svg)](art/voyage.svg)
+
+[Voyage](art/voyage.svg) combines a gradient sky, reusable stars, a masked moon and a boat following a curved path. [Dial](art/dial.svg) pairs a moving indicator with an animated stroke. See [the test manifest](tools/cases.json) for small drawings that isolate each feature.
 
 ## Try a drawing
 
-Install Rust 1.88 or later with Cargo, rustfmt and Clippy, plus Make. From the repository root, run
+Install Rust 1.88 or later with Cargo, rustfmt and Clippy, plus Make and Python 3.10 or later. From the repository root, run
 
 ```sh
 make install
@@ -20,7 +24,8 @@ The checker reports the size of each scene and stops at the first error. Open [t
 
 ```rust
 use smile::{Change, Input, Scene};
-let scene = Scene::parse(include_str!("art/gauge.svg")).unwrap();
+let svg = std::fs::read_to_string("art/gauge.svg").unwrap();
+let scene = Scene::parse(&svg).unwrap();
 let mut player = scene.player();
 let wake = player.advance(1060, 200., 200., &[
     Input { at: 1000, id: "ping", change: Change::Begin },

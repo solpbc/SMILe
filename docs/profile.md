@@ -1,33 +1,60 @@
-# Small screen profile 1
+# Small screen profile 2
 
-Use [SVG animation](https://www.w3.org/TR/SVG11/animate.html) with the restrictions below. The checker rejects unsupported elements and attributes. Use unitless coordinates and explicit presentation attributes.
+Use [SVG animation](https://www.w3.org/TR/SVG11/animate.html) with the restrictions below. The checker rejects unsupported elements and attributes. Coordinates are unitless. Prefer presentation attributes for portable artwork.
 
 ## Drawing
 
-Use a single `svg` in the SVG namespace with a required `viewBox`. Width and height in the viewBox must be at least 1. The player centres the drawing with uniform meet scaling. The host clips to its viewport. Elements can have unique IDs of 1 to 63 ASCII letters, digits, underscores or hyphens.
+Use a single `svg` in the SVG namespace with a required `viewBox`. Width and height in the viewBox must be at least 1. The default is centred uniform meet scaling. Set preserveAspectRatio to none or one of the nine alignments with meet or slice. The host clips to its viewport. Elements can have unique IDs of 1 to 63 ASCII letters, digits, underscores or hyphens.
 
 | Element | Attributes and defaults |
 | --- | --- |
-| g | One optional transform per group. Use rotate with an optional pivot, translate or scale with one or two arguments, or a six-number matrix. Nest groups to compose transforms. |
+| g | Use up to eight transforms on a group or shape. Combine rotate with an optional pivot, translate or scale with one or two arguments, skewX or skewY up to ±80°, and six-number matrices. |
 | circle, ellipse | cx and cy default to zero. Supply r for a circle or rx and ry for an ellipse. |
 | rect | x and y default to zero. Supply width and height. Optional rx rounds all four corners with the same radius, clamped to half the corresponding dimension. |
 | line | x1, y1, x2 and y2 default to zero. |
 | polygon, polyline | Supply points with 2 to 1024 coordinate pairs. |
 | path | Supply d. Absolute and relative M L H V C S Q T A Z commands become reusable paths. The parser approximates arcs with cubic curves. Use up to 1024 commands per path, with no consecutive closes. Keep arc radii between 0.01 and 8192, including the upper bound after radius correction. |
 
-Groups and marks inherit fill (black), stroke (none), fill-opacity and stroke-opacity (1), stroke-width (1), stroke-linecap (butt, round or square), stroke-linejoin (miter, round or bevel), stroke-miterlimit (4), fill-rule (nonzero or evenodd), stroke-dasharray (none or one dash and gap of at least 1 each) and stroke-dashoffset (0). The first choice is the default. Use #rrggbb sRGB or none. Use separate paint opacities. Group opacity would need an offscreen layer to preserve overlaps.
+Groups and marks inherit fill (black), stroke (none), fill-opacity and stroke-opacity (1), stroke-width (1), stroke-linecap (butt, round or square), stroke-linejoin (miter, round or bevel), stroke-miterlimit (4), fill-rule (nonzero or evenodd), stroke-dasharray (none or one dash and gap of at least 1 each) and stroke-dashoffset (0). The first choice is the default. Use solid sRGB colors such as #rrggbb, #rgb and named colors, or none. A group with opacity below one composites its children together before fading. See [overlapping circles](../art/opacity.svg).
+
+## Reuse and layout
+
+Put reusable geometry directly inside a root defs block. A [use](../art/use.svg) takes a local href beginning with # and optional x and y offsets. A [symbol](../art/symbol.svg) requires a viewBox and takes its width and height from the use. It clips at the instance edges and honors preserveAspectRatio. Geometry definitions contain static vector marks and groups. Keep use outside definitions. To move a copy from the host, give its enclosing group an ID. Definitions, their copies and the use itself have no host targets.
+
+## Paint and effects
+
+The native canvases draw solid geometry, paths and text. Complex paint compiles once with [resvg](https://github.com/linebender/resvg) to a transparent bitmap. Put transforms, changing opacity and animation on an outer group. The [moving gradient](../art/layered.svg) shows this arrangement. Bitmap contents have no live IDs. Large zoom factors can soften their edges.
+
+| Feature | Accepted form |
+| --- | --- |
+| [Linear](../art/linear.svg) and [radial](../art/radial.svg) gradient | Use fill or stroke with url(#id). Set gradientUnits to objectBoundingBox or userSpaceOnUse. Use pad, reflect or repeat. Set x1, y1, x2, y2 or cx, cy, r, fx, fy. Each stop needs offset and stop-color. Optional stop-opacity fades it. |
+| [Pattern](../art/pattern.svg) | Set patternUnits to userSpaceOnUse. Supply width and height between 1/400 and one full viewBox dimension. Optional x and y shift the tile. Use solid shapes inside it. |
+| [Blend](../art/blend.svg) | Put style="isolation:isolate" on a static group. Set mix-blend-mode in a child shape's style to multiply, screen, overlay, darken, lighten, difference or exclusion. |
+| [Clip](../art/clip.svg) and [mask](../art/mask.svg) | Reference clipPath or mask by local URL. Use direct shapes in user coordinates. Masks use luminance by default or mask-type="alpha". Mask shapes can reference gradients. |
+| [Filter](../art/eclipse.svg) | Chain up to four feGaussianBlur, feOffset or feColorMatrix primitives with default regions and sequential inputs. Use a single stdDeviation up to 5% of the shorter viewBox side, dx and dy, or a 20-number matrix with coefficients within ±8. Optional color-interpolation-filters accepts linearRGB or sRGB. |
+
+Define resources directly in defs with unique IDs. Use 1 to 32 children per gradient, tile, mask or clip. A layer contains a single shape or a group of direct shapes, at most 64 elements including the group. Four marks per layer can carry effects. Use fill, stroke, stroke-width, fill-rule and opacities on these shapes. Put line caps, joins, dashes and animated geometry on separate live vectors. Opacity on a single shape also creates a static layer. A fully transparent layer fails loading.
+
+## Text, images and inline styles
+
+[Text](../art/text.svg) uses a single line of 1 to 128 characters with collapsed whitespace. x and y position its baseline. Choose start, middle or end for text-anchor. Use serif, sans-serif or monospace with font-size between 1 and 256, optionally in px. The defaults are serif and 16. Use normal, bold, 400 or 700 for font-weight and normal or italic for font-style. Set fill and fill-opacity on text or inherit them from a parent. Each platform supplies its own glyphs and metrics. Convert lettering to paths for exact outlines.
+
+[Images](../art/image.svg) take a base64 PNG data URL in href. Supply width and height, with optional x and y. The source can be up to 400 by 400 pixels. Use meet alignment or none. Animate text and images through a parent group.
+
+[Inline styles](../art/inline.svg) accept fill, stroke, their opacities, stroke-width, stroke-linecap, stroke-linejoin, fill-rule, opacity, stop-color, stop-opacity and the text properties above where supported. The last inline declaration wins over a presentation attribute. Stylesheets, selectors, web fonts and external references are outside the profile.
 
 ## Time
 
-Put animations directly inside the target. One animation can write each property. A track replaces the base value while active. Supply attributeName and a positive dur. Use whole milliseconds or decimal seconds with millisecond precision, up to one day. begin defaults to zero and accepts a positive or negative offset or indefinite with an ID. A negative offset starts partway through playback. repeatCount defaults to 1 and accepts an integer through 1000000 or indefinite. At an interior boundary the next pass starts at zero. At the end, fill defaults to remove and restores the base. freeze keeps the last value.
+Put animations directly inside the target. One animation can write each property. A track replaces the base value while active. Supply a positive dur. Set attributeName on every animation except animateMotion. Use whole milliseconds or decimal seconds with millisecond precision, up to one day. begin defaults to zero and accepts a positive or negative offset or indefinite with an ID. A negative offset starts partway through playback. repeatCount accepts positive numbers up to 1000000 or indefinite. A [fractional count](../art/fraction.svg) must end on a whole millisecond. Without a count the animation plays once unless repeatDur specifies the total repeat interval. When both apply the earlier limit wins. An absolute end time needs a clock begin. max caps the active interval. min can extend the restart lock after playback ends. A frozen value holds during that extension. At an interior boundary the next pass starts at zero. At the end, fill defaults to remove and restores the base. freeze holds the sampled endpoint, including at a partial repeat.
 
-- animate accepts 2 to 64 semicolon-separated values or a from and to pair. Animate r, cx, cy, rx and ry on their corresponding round shapes, or x, y, width and height on rect. All marks can animate fill and stroke between solid colours, both paint opacities, stroke-width and stroke-dashoffset.
-- animateTransform replaces the transform of a group. Use attributeName="transform" and type rotate, scale or translate with the same value lists. Write just the numbers in each value.
+- animate accepts 2 to 64 semicolon-separated values or a from and to pair. Animate r, cx, cy, rx and ry on their corresponding round shapes, or x, y, width and height on rect. Live vector marks can animate fill and stroke between solid colours, both paint opacities, stroke-width and stroke-dashoffset.
+- animateTransform replaces the transform of a group or vector shape. Use attributeName="transform" and type rotate, scale, translate, skewX or skewY with the same value lists. Write just the numbers in each value.
+- Animate opacity on a group. Use [animateMotion](../art/motion.svg) on an untransformed group or vector mark with one continuous path. The player flattens the curve at load with a 0.05-unit tolerance and stores up to 1024 points. Motion uses paced interpolation. Rotate by a fixed angle, auto or auto-reverse.
 - set takes to for a supported mark property and holds it for the interval.
 
-calcMode defaults to linear. discrete switches at each key time. spline requires one set of four keySplines numbers in [0,1] per interval. Separate sets with semicolons. Optional keyTimes must match the values and increase strictly from zero to one. A discrete list can end earlier. Without keyTimes, discrete assigns each value an equal interval. Other modes space the values evenly between the endpoints.
+For animate and animateTransform, calcMode defaults to linear. paced spaces distinct consecutive values by distance and omits keyTimes. Use it for numeric, color, scale or translate tracks. discrete switches at each key time. spline requires one set of four keySplines numbers in [0,1] per interval. Separate sets with semicolons. Optional keyTimes must match the values and increase strictly from zero to one. A discrete list can end earlier. Without keyTimes, discrete assigns each value an equal interval. Other modes space the values evenly between the endpoints.
 
-Start an indefinite track with Begin. restart defaults to always. whenNotActive ignores a new start during a run. never accepts just the first start. Rotate changes the angle of a group with an authored rotation, keeping the pivot. FillOpacity and StrokeOpacity change a mark. A property with a track cannot accept base changes.
+Start an indefinite track with Begin. End stops a manual run. restart defaults to always. whenNotActive ignores a new start during a run. never accepts just the first start. Rotate replaces a single authored rotation and keeps its pivot. Scale replaces a group transform with a uniform scale. TranslateX and TranslateY set its matrix offsets. Opacity changes a group. Fill and Stroke take packed RGB integers. FillOpacity, StrokeOpacity and StrokeWidth affect the corresponding paints. X and Y move a circle or ellipse centre or a rectangle origin. Radius changes a circle. Width and Height resize a rectangle. Text accepts Fill and FillOpacity. The [C enum](../smile.h) gives the event order used in fixture traces. A property with a track cannot accept base changes.
 
 Send ordered events from the last sample through the requested millisecond. Ties run in input order. A bad batch leaves the pose and clock unchanged. Reset and replay the original inputs to seek backwards. Each player keeps its own clock and latest inputs. Wake reports continuous motion, a future change time or idle until input.
 
@@ -35,12 +62,18 @@ Send ordered events from the last sample through the requested millisecond. Ties
 
 The reader accepts up to 65536 UTF-8 bytes and 2048 XML nodes. Keep to 12 levels below the root, 256 drawing nodes, 128 tracks and 64 inputs per call. Path storage allows 4096 floats per path and 16384 overall. Coordinates and authored angles have magnitude at most 8192. Radii and dimensions are nonnegative. Scale factors have magnitude at most 8 and matrix linear coefficients at most 4. Stroke width ranges from 0 to 256, miter limit from 1 to 64 and opacity from 0 to 1. The host supplies a positive viewport up to 8192 per side, angles within ±36000 degrees and document time from 0 to 10¹² ms.
 
-The profile leaves out text, images, CSS, scripts, DTDs, external resources, use, gradients, filters, masks and clipping paths to keep loading and drawing bounded. Path morphing, motion paths, additive tracks and timing dependencies fall outside the single-writer model. Convert artwork to solid paths and put independent transforms on nested groups.
+Each scene allows four bitmaps including images. Paint layers use the local bounds of the art, including filter margins. Keep those bounds within twice the viewBox dimensions. Each layer is at most 400 by 400 pixels, or 640,000 bytes before the native canvas copy. The cumulative transform budget limits the product of linear magnitudes to 65536, allowing for future host changes.
+
+The profile omits nested SVG documents, scripts, DTDs, linked resources, path morphing, additive tracks and timing graphs. Use groups for independent transforms and let the host translate app events into named inputs.
 
 ## Native frame
 
 Use [smile.h](../smile.h) with one live handle per player on a single thread. Check the error string after opening. Free the handle even on a failed load. Queue changes, then draw. On error read the diagnostic and resend the whole batch. Read the frame before the next call. Keep the handle alive while using any borrowed span.
 
-Index −1 returns the frame in document order. Each row contains 24 native floats. Slots 0 through 5 are the SVG affine matrix. Slot 6 selects group (0), circle (1), path (2), ellipse (3) or rect (4). Slots 7 through 10 hold centre and radii or origin and size. Slots 11 through 15 hold fill RGB, fill alpha, stroke RGB, stroke alpha and width. RGB is a packed integer with −1 for none. Slots 16 through 18 select cap, join and rule in the order listed above, starting at zero. Slots 19 through 23 hold dash, gap, offset, miter limit and corner radius.
+Index −1 returns the frame in document order. Each row contains 24 native floats. Slots 0 through 5 are the SVG affine matrix. Slot 6 selects group (0), circle (1), path (2), ellipse (3) rect (4), bitmap (5) or text (6). Circles use slots 7 through 9 for cx, cy and r. Ellipses use slots 7 through 10 for cx, cy, rx and ry. Rectangles use the same four slots for x, y, width and height. Slots 11 through 15 hold fill RGB, fill alpha, stroke RGB, stroke alpha and width. RGB is a packed integer with −1 for none. Slots 16 through 18 select cap, join and rule in the order listed above, starting at zero. Slots 19 through 23 hold dash, gap, offset, miter limit and corner radius.
 
 Use a path row's zero-based index to read its geometry once. Opcodes 0 through 4 precede move, line, cubic, quadratic and close with 2, 2, 6, 4 and 0 coordinates respectively.
+
+For group rows, slot 7 carries opacity and 23 holds the exclusive end row. Clip to a local box at the origin when slots 9 and 10 give positive dimensions. Compose the children together at group opacity. Child matrices already include all ancestors.
+
+For a bitmap, slots 7 through 10 give its destination rectangle. Slots 16 and 17 give pixel dimensions. Read premultiplied RGBA bytes from smile_pixels. For text, smile_text returns UTF-8 bytes. Slots 7 through 10 give x, baseline y, size and anchor index. Slots 16 through 18 give family index, bold and italic flags. Indices start at zero in the order listed above.
