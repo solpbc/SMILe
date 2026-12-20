@@ -24,6 +24,8 @@ Open [Sunrise](https://solpbc.github.io/SMILe/#garmin). Tap the water twice and 
 
 The experimental [compact compiler](SMILE.md) runs in the playground and on the command line. It accepts solid circles, rings, lines and a small set of animations. The Garmin presets approximate the displays and controls. You supply the watch app and transport.
 
+[Explore the widget roadmap](ROADMAP.md) for a proposal to let native controls drive a drawing, one glass of water or one blooming flower at a time.
+
 ## Embed the player
 
 | Target | Build from source | Start here |
