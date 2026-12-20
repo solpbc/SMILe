@@ -38,6 +38,7 @@ for (const line of trace.trim().split('\\n')){
  else {
    let a=({2:'fill-opacity',3:'stroke-opacity',7:'opacity',8:'fill',9:'stroke',10:'x',11:'y',
       12:'r',13:'width',14:'height',15:'stroke-width'})[k];
+   if (target.localName==='stop') a=+k===8?'stop-color':'stop-opacity';
    if (!a) throw Error('unsupported input '+k);
    if (['circle','ellipse'].includes(target.localName) && ['x','y'].includes(a)) a='c'+a;
    target.setAttribute(a,(+k===8||+k===9)?'#'+(+value).toString(16).padStart(6,'0'):value);
@@ -160,7 +161,7 @@ def check(browser, scene, times):
             image = Image.open(path).convert("RGB")
             w, h = image.size
             s = (min(w, h) * 4 // 5) if side == "wear" else min(w, h) // 2 * 4 // 5 * 2
-            if scene == "square":
+            if scene == "square" or (side == "wear" and scene in groups["light"]):
                 s = (
                     int((min(w, h) - 16) / np.sqrt(2))
                     if side == "wear"
@@ -203,7 +204,7 @@ def check(browser, scene, times):
                     ),
                 }
             )
-            if scene in ("morph", "cutout", "dash-live", "stencil", "smile") and y == 1:
+            if scene in ("morph", "cutout", "dash-live", "stencil", "smile", "halo", "ripples", "lanterns", "curtain") and y == 1:
                 stale = sheet.crop((col * 360, 0, (col + 1) * 360, 360))
                 assert not accepted(*errors(scene, stale, original)), (
                     scene,

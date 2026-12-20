@@ -11,7 +11,8 @@ public final class Player {
   public struct Failure: Error { public let reason: String }
   private let handle: OpaquePointer
   @_spi(Benchmark) public var rebuildPaths = false
-  private let labels: [Text?]
+  private var labels: [Text?]
+  private let initialLabels: [Text?]
   private let layers: [Image?]
   private let paths: [Path?]
 
@@ -47,17 +48,16 @@ public final class Player {
     handle = h
     var count: UInt32 = 0
     let rows = smile_span(h, -1, &count)!
-    labels = (0..<Int(count) / 24).map { index -> Text? in
+    let original = (0..<Int(count) / 24).map { index -> Text? in
       var size: UInt32 = 0
       guard let data = smile_text(h, UInt32(index), &size) else { return nil }
       let row = rows.advanced(by: index * 24)
       let label = String(
         decoding: UnsafeBufferPointer(start: data, count: Int(size)), as: UTF8.self)
-      let design: Font.Design = [.serif, .default, .monospaced][Int(row[16])]
-      let font = Font.system(
-        size: CGFloat(row[9]), weight: row[17] == 1 ? .bold : .regular, design: design)
-      return Text(verbatim: label).font(row[18] == 1 ? font.italic() : font)
+      return Self.label(label, row)
     }
+    labels = original
+    initialLabels = original
     layers = (0..<Int(count) / 24).map { index -> Image? in
       var size: UInt32 = 0
       guard let p = smile_pixels(h, UInt32(index), &size) else { return nil }
@@ -103,7 +103,26 @@ public final class Player {
     return path
   }
   deinit { smile_close(handle) }
-  public func reset() { smile_reset(handle) }
+  private static func label(_ label: String, _ row: UnsafePointer<Float>) -> Text {
+      let design: Font.Design = [.serif, .default, .monospaced][Int(row[16])]
+      let font = Font.system(
+        size: CGFloat(row[9]), weight: row[17] == 1 ? .bold : .regular, design: design)
+      return Text(verbatim: label).font(row[18] == 1 ? font.italic() : font)
+  }
+  public func setText(_ id: String, _ value: String) throws {
+    guard id.utf8.count <= 63, !id.utf8.contains(0), value.utf8.count <= 512 else {
+      throw Failure(reason: "Invalid label")
+    }
+    let bytes = Array(value.utf8)
+    let i = bytes.withUnsafeBufferPointer { smile_set_text(handle, id, $0.baseAddress, UInt32($0.count)) }
+    guard i >= 0 else { throw Failure(reason: String(cString: smile_error(handle))) }
+    var n: UInt32 = 0
+    labels[Int(i)] = Self.label(value, smile_span(handle, -1, &n)!.advanced(by: Int(i) * 24))
+  }
+  public func reset() {
+    smile_reset(handle)
+    labels = initialLabels
+  }
   public func input(_ ms: Int64, _ id: String, _ kind: Property, _ value: Float = 0) throws {
     let status =
       id.utf8.contains(0)
@@ -125,6 +144,10 @@ public final class Player {
         next += 1
         let row = rows.advanced(by: index * 24)
         func f(_ i: Int) -> CGFloat { CGFloat(row[i]) }
+        if row[6] == 11 || (row[6] == 0 && row[7] == 0) {
+          next = Int(row[23])
+          continue
+        }
         if row[6] == 7 || row[6] == 8 || row[6] == 9 {
           let end = Int(row[23])
           let circle = row[6] == 8
@@ -198,11 +221,47 @@ public final class Player {
           path = Path(ellipseIn: CGRect(x: x - r, y: y - b, width: r * 2, height: b * 2))
         }
         func ink(_ i: Int) -> GraphicsContext.Shading {
-          let rgb = max(0, Int(row[i]))
-          return .color(
-            Color(
-              .sRGB, red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255,
-              blue: Double(rgb & 255) / 255, opacity: Double(row[i + 1])))
+          func color(_ rgb: Int, _ alpha: Float) -> Color {
+            Color(.sRGB, red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255,
+              blue: Double(rgb & 255) / 255, opacity: Double(alpha))
+          }
+          let rgb = Int(row[i])
+          if rgb > -3 { return .color(color(max(0, rgb), row[i + 1])) }
+          let first = -3 - rgb
+          let g = rows.advanced(by: first * 24)
+          let box = g[17] == 1
+          let rect = row[6] == 4
+          let left = box ? x - (rect ? 0 : r) : 0
+          let top = box ? y - (rect ? 0 : b) : 0
+          let w = box ? r * (rect ? 1 : 2) : 1
+          let h = box ? b * (rect ? 1 : 2) : 1
+          let start = CGPoint(x: left + CGFloat(g[7]) * w, y: top + CGFloat(g[8]) * h)
+          // Native shading interpolates premultiplied colors. Sample the
+          // SVG straight-alpha ramp before passing it to the canvas.
+          var stops: [Gradient.Stop] = []
+          for j in (first + 1)..<Int(g[23]) {
+            let s = rows.advanced(by: j * 24)
+            let prev = s.advanced(by: -24)
+            if j > first + 1 && prev[12] != s[12] && prev[11] != s[11] && prev[7] != s[7] {
+              let from = Int(prev[11]), to = Int(s[11])
+              for k in 1...3 {
+                func mix(_ a: Float, _ b: Float) -> Float { a + (b - a) * Float(k) / 4 }
+                func channel(_ shift: Int) -> Int {
+                  Int(mix(Float((from >> shift) & 255), Float((to >> shift) & 255)).rounded())
+                }
+                let rgb = channel(16) << 16 | channel(8) << 8 | channel(0)
+                let ink = color(rgb, mix(prev[12], s[12]) * row[i + 1])
+                stops.append(.init(color: ink, location: CGFloat(mix(prev[7], s[7]))))
+              }
+            }
+            stops.append(.init(color: color(Int(s[11]), s[12] * row[i + 1]), location: CGFloat(s[7])))
+          }
+          let gradient = Gradient(stops: stops)
+          if g[16] == 1 {
+            return .radialGradient(gradient, center: start, startRadius: 0, endRadius: CGFloat(g[9]) * w)
+          }
+          let end = CGPoint(x: left + CGFloat(g[9]) * w, y: top + CGFloat(g[10]) * h)
+          return .linearGradient(gradient, startPoint: start, endPoint: end)
         }
         if row[11] != -1 && row[12] > 0 {
           c.blendMode = row[11] == -2 ? .destinationOut : .normal

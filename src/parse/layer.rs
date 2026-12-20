@@ -22,7 +22,7 @@ pub(super) fn needed(n: Xml) -> bool {
         .iter()
         .any(|k| n.attribute(*k).is_some_and(|v| v.starts_with("url(")))
         || n.has_attribute("style")
-        || (n.has_attribute("opacity") && !n.has_tag_name("g"))
+        || (n.has_attribute("opacity") && !n.has_tag_name("g") && !n.has_tag_name("use"))
 }
 fn literal(n: Xml, s: &str) -> Res<()> {
     if s.bytes().all(|v| {
@@ -188,7 +188,7 @@ fn definition(n: Xml, view: [f32; 4], out: &mut String) -> Res<()> {
         copy_attrs(n, out);
         out.push('>');
         for c in children {
-            if !c.has_tag_name("stop") || c.children().any(|a| a.is_element()) {
+            if !c.has_tag_name("stop") {
                 return Err(err(c, "expected empty stop"));
             }
             attrs(c, "offset stop-color stop-opacity")?;
@@ -265,6 +265,7 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
                     if !n.document().descendants().any(|d| {
                         one_of(d.tag_name().name(), expected)
                             && !clip::dynamic(d)
+                            && !gradient::animated(d)
                             && d.attribute("id") == Some(id)
                             && d.parent().is_some_and(|p| p.has_tag_name("defs"))
                     }) {
@@ -357,7 +358,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         .children()
         .filter(|c| c.has_tag_name("defs"))
         .flat_map(|c| c.children())
-        .filter(|c| resource(*c) && !clip::dynamic(*c))
+        .filter(|c| resource(*c) && !clip::dynamic(*c) && !gradient::animated(*c))
     {
         definition(d, scene.view, &mut xml)?;
     }
@@ -424,6 +425,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
     base[16] = pw as f32;
     base[17] = ph as f32;
     scene.nodes.push(Node {
+        offset: None,
         id: String::new(),
         base,
         parent,

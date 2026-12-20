@@ -39,6 +39,9 @@ pub(super) fn shape<'a, 'b>(n: Xml<'a, 'b>) -> Res<Xml<'a, 'b>> {
         "cx cy r"
     };
     attrs(c, &format!("{allowed} fill"))?;
+    if c.attribute("fill").is_some_and(|v| v.starts_with("url(")) {
+        return Err(err(c, "use a solid fill for cutout geometry"));
+    }
     if mask && paint(c, attr(c, "fill")?)? != 0xffffff as f32 {
         return Err(err(c, "moving masks require opaque white"));
     }
@@ -105,6 +108,7 @@ impl Scene {
                 base[7 + j] = number(def, attr(def, k)?, -8192., 8192.)?;
             }
             self.nodes.push(Node {
+                offset: None,
                 base,
                 parent,
                 id: String::new(),
@@ -117,6 +121,9 @@ impl Scene {
         }
         let i = self.nodes.len();
         self.visit(c, ancestor, depth + 1)?;
+        if self.nodes.len() != i + 1 || !matches!(self.nodes[i].base[6] as i32, 1 | 4) {
+            return Err(err(c, "expected a single cutout shape"));
+        }
         self.nodes[i].base[6] = if c.has_tag_name("rect") { 7. } else { 8. };
         let mut inherited = [0.; 24];
         inherited[11..16].copy_from_slice(&[0., 1., -1., 1., 1.]);
@@ -227,6 +234,7 @@ impl Scene {
         base[11..16].copy_from_slice(&[0., 1., -1., 1., 1.]);
         base[22] = 4.;
         self.nodes.push(Node {
+            offset: None,
             id: String::new(),
             parent,
             base,

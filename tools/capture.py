@@ -9,7 +9,7 @@ import sys
 import time
 import zipfile
 
-from cases import fingerprint, receipt, select, trace
+from cases import groups, fingerprint, receipt, select, trace
 
 side, device, *scenes = sys.argv[1:]
 assert side in ("wear", "apple")
@@ -93,7 +93,7 @@ for scene, times in scenes.items():
                 "--ez",
                 "square",
                 "true"
-                if scene == "square" or __import__("os").getenv("SQUARE") == "1"
+                if scene == "square" or scene in groups["light"] or __import__("os").getenv("SQUARE") == "1"
                 else "false",
                 "--el",
                 "ms",

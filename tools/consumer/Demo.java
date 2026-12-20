@@ -16,10 +16,16 @@ public class Demo extends Activity {
     String svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
         + "<circle id='light' cx='50' cy='50' r='12' fill='#ffac24'>"
         + "<animate id='go' attributeName='r' begin='indefinite' dur='100ms' values='12;32'/>"
-        + "</circle></svg>";
+        + "</circle><text id='note' y='14'>start</text></svg>";
     Bitmap bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888);
     Canvas canvas = new Canvas(bitmap);
     try (Player player = new Player(svg.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+      player.setText("note", "夜 & day");
+      try {
+        player.setText("note", "x\ny");
+        throw new AssertionError("expected one line");
+      } catch (IllegalArgumentException expected) {
+      }
       player.input(0, "go", BEGIN, 0);
       try {
         player.input(0, null, BEGIN, 0);
@@ -38,6 +44,19 @@ public class Demo extends Activity {
       player.reset();
       if (player.draw(canvas, 0, 100, 100) != 0)
         throw new AssertionError("reset");
+    }
+    byte[] label = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
+        + "<text id='n' x='10' y='50' fill='white'>word</text></svg>")
+        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    try (Player p = new Player(label)) {
+      Bitmap clean = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888);
+      for (int step = 0; step < 3; step++) {
+        if (step == 1) p.setText("n", "");
+        if (step == 2) p.reset();
+        bitmap.eraseColor(0);
+        p.draw(canvas, 0, 100, 100);
+        if (bitmap.sameAs(clean) != (step == 1)) throw new AssertionError("label cache");
+      }
     }
     byte[] mixed = ("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>"
         + "<title>Δ</title><desc>Signal</desc><unknown/>"

@@ -447,9 +447,6 @@ fn element(n: Xml, out: &mut String, state: &mut Import, host: u32) -> Res<()> {
             out.push_str("</text>");
             return Ok(());
         }
-        if tag == "stop" && n.children().any(|c| has(ANIM, c.tag_name().name())) {
-            state.warn(n, "kept the initial gradient stop")?;
-        }
         for k in ["clip-path", "mask", "fill", "stroke"] {
             if let Some(id) = n
                 .attribute(k)
@@ -503,6 +500,7 @@ fn element(n: Xml, out: &mut String, state: &mut Import, host: u32) -> Res<()> {
                 })
         });
     let cached = !in_defs(n)
+        && !gradient::live(n)
         && (n.has_attribute("style")
             || ["stroke", "fill", "clip-path", "mask", "filter"]
                 .iter()
@@ -645,7 +643,16 @@ fn element(n: Xml, out: &mut String, state: &mut Import, host: u32) -> Res<()> {
             state.warn(c, "kept initial gradient transform")?;
             continue;
         }
-        if state.loose && tag == "stop" && has(ANIM, c.tag_name().name()) {
+        if state.loose
+            && tag == "stop"
+            && has(ANIM, c.tag_name().name())
+            && (!gradient::supported_stop(n)
+                || !has(
+                    "stop-opacity stop-color",
+                    c.attribute("attributeName").unwrap_or(""),
+                ))
+        {
+            state.warn(n, "kept the initial gradient stop")?;
             continue;
         }
         if c.is_text() {

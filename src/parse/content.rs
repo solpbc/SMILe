@@ -178,6 +178,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         pixels = map.take();
     }
     scene.nodes.push(Node {
+        offset: None,
         base: row,
         id: n.attribute("id").unwrap_or("").into(),
         parent,

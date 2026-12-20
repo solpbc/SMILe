@@ -25,6 +25,7 @@ fn rotate([deg, x, y]: Value) -> Matrix {
 }
 
 struct Node {
+    offset: Option<[f32; 2]>,
     id: String,
     parent: Option<usize>,
     base: Row,
@@ -89,6 +90,7 @@ struct Track {
     link: Option<(String, bool, i64)>,
     location: String,
     period: Option<i64>,
+    manual: Option<usize>,
     dur: i64,
     span: i64,
     active_span: i64,
@@ -286,6 +288,7 @@ pub struct Player {
     paths: Vec<Vec<f32>>,
     starts: Vec<Option<i64>>,
     stops: Vec<Option<i64>>,
+    labels: Vec<(usize, String)>,
     now: i64,
 }
 impl Scene {
@@ -335,6 +338,13 @@ impl Scene {
             base,
             stops: vec![None; self.tracks.len()],
             starts: self.tracks.iter().map(|t| t.begin).collect(),
+            labels: self
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| !n.text.is_empty())
+                .map(|(i, n)| (i, n.text.clone()))
+                .collect(),
             now: 0,
         }
     }
@@ -376,6 +386,9 @@ impl Player {
             }
         }
         self.frame.copy_from_slice(&self.base);
+        for (i, text) in &mut self.labels {
+            text.clone_from(&self.scene.nodes[*i].text)
+        }
         self.stops.fill(None);
         self.now = 0
     }
@@ -386,6 +399,32 @@ impl Player {
         } else {
             Some(p)
         }
+    }
+    pub fn text(&self, index: usize) -> Option<&str> {
+        self.labels
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map(|(_, text)| text.as_str())
+    }
+    /// Replace a label immediately. This is independent of the timed input queue.
+    pub fn set_text(&mut self, id: &str, value: &str) -> Result<usize, &'static str> {
+        if id.is_empty()
+            || value.len() > 512
+            || value.chars().count() > 128
+            || value
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        {
+            return Err("expected a named label and up to 128 single-line characters");
+        }
+        let (i, text) = self
+            .labels
+            .iter_mut()
+            .find(|(i, _)| self.scene.nodes[*i].id == id)
+            .ok_or("unknown text id")?;
+        text.clear();
+        text.push_str(value);
+        Ok(*i)
     }
     pub fn rows(&self) -> &[Row] {
         &self.frame
@@ -399,7 +438,7 @@ impl Player {
                 .scene
                 .tracks
                 .iter()
-                .position(|t| t.id == e.id && t.begin.is_none())
+                .position(|t| t.id == e.id && t.begin.is_none() && t.manual.is_none())
                 .ok_or("expected manual animation id");
         }
         let i = self
@@ -419,16 +458,20 @@ impl Player {
                 0
             }
             Change::Opacity(v) if kind == 0 && (0.0..=1.).contains(&v) => 7,
-            Change::X(v) if matches!(kind, 1 | 3 | 4) && v.abs() <= 8192. => 7,
-            Change::Y(v) if matches!(kind, 1 | 3 | 4) && v.abs() <= 8192. => 8,
+            Change::X(v) if matches!(kind, 1 | 3 | 4 | 6) && v.abs() <= 8192. => 7,
+            Change::Y(v) if matches!(kind, 1 | 3 | 4 | 6) && v.abs() <= 8192. => 8,
             Change::Radius(v) if kind == 1 && (0.0..=8192.).contains(&v) => 9,
             Change::Width(v) if kind == 4 && (0.0..=8192.).contains(&v) => 9,
             Change::Height(v) if kind == 4 && (0.0..=8192.).contains(&v) => 10,
-            Change::Fill(v) if (mark || kind == 6) && v <= 0xffffff => 11,
+            Change::Fill(v) if (mark || kind == 6 || kind == 12) && v <= 0xffffff => 11,
             Change::Stroke(v) if mark && v <= 0xffffff => 13,
             Change::StrokeWidth(v) if mark && (0.0..=256.).contains(&v) => 15,
             Change::Rotate(a) if n.pivot.is_some() && a.abs() <= 36000. => 0,
-            Change::FillOpacity(v) if (mark || kind == 6) && (0.0..=1.).contains(&v) => 12,
+            Change::FillOpacity(v)
+                if (mark || kind == 6 || kind == 12) && (0.0..=1.).contains(&v) =>
+            {
+                12
+            }
             Change::StrokeOpacity(v) if mark && (0.0..=1.).contains(&v) => 14,
             _ => return Err("incompatible base property or value out of range"),
         };
@@ -477,7 +520,12 @@ impl Player {
                         Restart::Inactive => self.stops[i].is_some() || !t.active(e.at - start),
                     }) {
                         self.stops[i] = None;
-                        self.starts[i] = Some(e.at)
+                        self.starts[i] = Some(e.at);
+                        for (j, child) in self.scene.tracks.iter().enumerate() {
+                            if child.manual == Some(i) {
+                                self.starts[j] = Some(e.at)
+                            }
+                        }
                     }
                 }
                 Change::End => {
@@ -552,7 +600,10 @@ impl Player {
             let parent = n
                 .parent
                 .map_or(viewport, |p| self.frame[p][..6].try_into().unwrap());
-            let local = self.frame[i][..6].try_into().unwrap();
+            let mut local = self.frame[i][..6].try_into().unwrap();
+            if let Some([x, y]) = n.offset {
+                local = concat(local, [1., 0., 0., 1., x, y])
+            }
             self.frame[i][..6].copy_from_slice(&concat(parent, local))
         }
         Ok(wake)

@@ -12,6 +12,8 @@ Pause [the smile](https://solpbc.github.io/SMILe/#smile) at **0.900 s**. The hea
 
 For a drawing that responds to your app, open [the gauge](https://solpbc.github.io/SMILe/#gauge). Move the hand under **host inputs**, start the ring and replay your taps. Or take [the sailboat](https://solpbc.github.io/SMILe/#voyage) apart to see how a curved motion path and a little rotation make it rock.
 
+Watch [two ripples overlap](https://solpbc.github.io/SMILe/#ripples) at **0.840 s**. Each tap starts a radius change and a fade together. [Move the next tap](docs/embed.md#place-a-wave).
+
 Open `playground.html` from a clone to work offline. The editor runs locally. Drop in an SVG or paste its source.
 
 ## Embed the player
@@ -30,7 +32,7 @@ Your app supplies time in milliseconds. The player tells it [when to draw again]
 | Area | Supported examples | Outside the watch profile |
 | --- | --- | --- |
 | Drawing | [Paths](art/curves.svg), shapes, symbols, local reuse, transforms | Nested SVG documents |
-| Paint | [Gradients](art/gradient-spin.svg), patterns, opacity, dashes, selected blend modes | Animated gradient stops |
+| Paint | [Live gradients](art/halo.svg), patterns, opacity, dashes, selected blend modes | Animated gradient transforms |
 | Effects | [Clips](art/cutout.svg), masks, stencils, static blur, offset and color matrix | Arbitrary filter graphs |
 | Motion | [Path morphs](art/morph.svg), rotation, scale, motion paths | Unmatched contours, additive tracks |
 | Timing | [Linked starts](art/linked.svg), repeats, easing, manual start and stop | Arbitrary event graphs |

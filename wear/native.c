@@ -56,3 +56,14 @@ jlong JNI(sample)(JNIEnv* env, jclass cls, jlong handle, jlong ms, jfloat w,
                   jfloat h) {
   return smile_draw(PLAYER, ms, w, h);
 }
+
+jint JNI(setLabel)(JNIEnv* env, jclass cls, jlong handle, jstring id, jbyteArray value) {
+  const char* name = (*env)->GetStringUTFChars(env, id, NULL);
+  if (!name) return -2;
+  jsize n = (*env)->GetArrayLength(env, value);
+  jbyte* data = (*env)->GetByteArrayElements(env, value, NULL);
+  int i = smile_set_text(PLAYER, name, (const uint8_t*)data, n);
+  if (data) (*env)->ReleaseByteArrayElements(env, value, data, JNI_ABORT);
+  (*env)->ReleaseStringUTFChars(env, id, name);
+  return i;
+}

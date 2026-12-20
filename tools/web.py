@@ -104,6 +104,20 @@ def compare(browser, engine, timings):
     requests = host(page)
     page.evaluate("""async()=>{ const api=await import('./smile.js');
         window.create=await api.compile(); window.canvas=document.querySelector('canvas') }""")
+    assert page.evaluate("""()=>{
+      const p=create('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="note" y="40">start</text></svg>');
+      const draw=()=>{p.draw(canvas,0);return canvas.toDataURL()};
+      const before=draw();
+      p.setText("note","夜 & day");
+      const after=draw();
+      let rejected=false;
+      try {p.setText("note","x\\ny")} catch {rejected=true}
+      const stable=draw();
+      p.reset();
+      const restored=draw();
+      p.close();
+      return rejected && before!==after && after===stable && before===restored;
+    }""")
     report = []
     for name, times in cases.items():
         xml = Path("art", name + ".svg").read_text()
@@ -137,7 +151,7 @@ def compare(browser, engine, timings):
             try:
                 verify(name, image, ref, mean, local)
                 if last is not None and (
-                    name in ("cutout", "morph", "stencil", "dash-live", "smile")
+                    name in ("cutout", "morph", "stencil", "dash-live", "smile", "halo", "ripples", "lanterns", "curtain")
                     and t == times[1]
                     or name == "gauge"
                     and t == 1090

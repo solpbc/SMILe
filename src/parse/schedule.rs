@@ -62,6 +62,7 @@ pub(super) fn resolve(scene: &mut Scene) -> Res<()> {
 fn plan(tracks: &mut [Track]) -> Result<(), (usize, String)> {
     let mut starts: Vec<_> = tracks.iter().map(|t| t.begin).collect();
     let mut periods = vec![None; tracks.len()];
+    let mut manual = vec![None; tracks.len()];
     let mut edges = vec![None; tracks.len()];
     let mut seed = vec![false; tracks.len()];
     for (i, t) in tracks.iter().enumerate() {
@@ -73,6 +74,15 @@ fn plan(tracks: &mut [Track]) -> Result<(), (usize, String)> {
             .position(|x| x.id == *id)
             .ok_or_else(|| (i, format!("missing clock {id}")))?;
         let parent = &tracks[j];
+        if parent.begin.is_none()
+            && parent.link.is_none()
+            && !end
+            && *delay == 0
+            && t.begin.is_none()
+        {
+            manual[i] = Some(j);
+            continue;
+        }
         if (parent.begin.is_none() && parent.link.is_none())
             || (*end && parent.active_span >= FOREVER)
         {
@@ -141,6 +151,7 @@ fn plan(tracks: &mut [Track]) -> Result<(), (usize, String)> {
     for (i, t) in tracks.iter_mut().enumerate() {
         t.begin = starts[i];
         t.period = periods[i];
+        t.manual = manual[i];
     }
     Ok(())
 }

@@ -24,3 +24,15 @@ for (x, rgb) in [(0.25, 0xef3070), (0.75, 0x11bb55), (0.37, 0x31aafa), (0.63, 0x
   }.count
   precondition(count > 10, "Missing color at \(column)")
 }
+
+for step in 0...2 {
+  let centre = w * (step + 1) / 4
+  var ink = 0
+  for x in (centre - w/9)..<(centre + w/9) {
+    for y in 0..<h {
+      let p = pixels.advanced(by: (y * w + x) * 4)
+      if p[0] > 220 && p[1] < 100 && p[2] > 180 { ink += 1 }
+    }
+  }
+  precondition(step == 1 ? ink == 0 : ink > 15, "Wrong label at step \(step)")
+}

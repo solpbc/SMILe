@@ -90,6 +90,22 @@ Both examples use IDs from [gauge.svg](../art/gauge.svg). One thread owns a play
 
 Cancel pending callbacks while offscreen. Pause by holding document time constant, or supply the elapsed time on resume to catch up. After any input or draw error the queue is empty and the last good pose remains. Fix the batch and resend all its events. Call `reset()` and replay events for a backward seek. The app owns event history.
 
+## Place a wave
+
+[Two circles](../art/ripples.svg) share one gradient. At 100 ms the app places the first circle in viewBox coordinates and starts its radius animation. The fade listens for that start. At 450 ms the app starts the second circle elsewhere. Both are visible at 840 ms. Replay [the inputs](../art/ripples.txt) or try the first tap in Swift.
+
+```swift
+try player.input(100, "a", .x, 60)
+try player.input(100, "a", .y, 81)
+try player.input(100, "waveA", .begin)
+```
+
+Choose the next free circle for each tap. Starting a running track again restarts it by default. To place a whole group, send TranslateX and TranslateY together. A host can position [individual copies](../art/lanterns.svg) once at startup and update their opacity as a wave reaches them.
+
+## Replace a label
+
+To change a named text run, call `try player.setText("note", "here")` in Swift, `player.setText("note", "here")` in Java or JavaScript, `player.set_text("note", "here")` in Rust or `smile_set_text` in C. Supply literal text on one line, up to 128 Unicode scalar values. An empty string hides the label. Changes apply immediately, independently of the timed queue. Redraw after a change. Reset restores the original text. Use platform controls for accessible, resizable or multiline text.
+
 ## Rust and C
 
 For Cargo, add `smile = { package = "smile-player", path = "../SMILe" }` under dependencies. Create a player for each independent clock. From the SMILe repository root you can use this drawing.

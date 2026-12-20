@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop offset="0" stop-color="#18294a"/>
+      <stop id="base" offset="1" stop-color="#9e4874"/>
+    </linearGradient>
+    <radialGradient id="lamp">
+      <stop id="ember" offset="0" stop-color="#fffac9"/>
+      <stop offset=".15" stop-color="#ffba44" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#ff8733" stop-opacity="0"/>
+    </radialGradient>
+    <g id="lantern">
+      <circle fill="url(#lamp)" r="42"/>
+      <path fill="#fff5ce" d="M-5 -6Q0 -9 5 -6L3 4H-3Z"/>
+    </g>
+  </defs>
+  <rect width="200" height="200" fill="url(#sky)"/>
+  <use id="near" href="#lantern" x="100" y="102"/>
+  <use id="far" href="#lantern" x="145" y="37" opacity=".56"/>
+  <use href="#lantern" transform="translate(22 99) scale(.55)"/>
+  <use href="#lantern" transform="translate(158 147) scale(.81)"/>
+  <use href="#lantern" transform="translate(63 161) scale(.67)"/>
+  <use href="#lantern" transform="translate(51 50) scale(.88)"/>
+</svg>

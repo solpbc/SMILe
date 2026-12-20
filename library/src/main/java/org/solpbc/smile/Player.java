@@ -29,7 +29,9 @@ public final class Player implements AutoCloseable {
   private static native int queue(long handle, long at, String id, int kind, float value);
   private static native ByteBuffer pixels(long handle, int index);
   private static native ByteBuffer text(long handle, int index);
+  private static native int setLabel(long handle, String id, byte[] value);
   private final String[] labels;
+  private final String[] initialLabels;
   private final Paint[] fonts;
   private final Bitmap[] layers;
   private final RectF bounds = new RectF();
@@ -42,6 +44,7 @@ public final class Player implements AutoCloseable {
   private long handle;
   private final FloatBuffer rows;
   private final Path[] paths;
+  private final Ramp[] ramps;
   private final DashPathEffect[] dashes;
   private final float[] phases;
   private final float[] pattern = new float[2];
@@ -70,6 +73,7 @@ public final class Player implements AutoCloseable {
     warnings = field(2);
     rows = buffer(-1);
     paths = new Path[rows.capacity() / 24];
+    ramps = new Ramp[paths.length * 2];
     labels = new String[paths.length];
     fonts = new Paint[paths.length];
     layers = new Bitmap[paths.length];
@@ -103,6 +107,16 @@ public final class Player implements AutoCloseable {
           paths[i].setFillType(Path.FillType.EVEN_ODD);
       }
     }
+    initialLabels = labels.clone();
+  }
+  public void setText(String id, String value) {
+    alive();
+    if (id == null || id.length() > 63 || value == null || value.length() > 256
+        || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(value))
+      throw new IllegalArgumentException("Invalid label");
+    int i = setLabel(handle, id, value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    if (i < 0) throw new IllegalArgumentException(error(handle));
+    labels[i] = value;
   }
   private FloatBuffer buffer(int index) {
     return span(handle, index).order(ByteOrder.nativeOrder()).asFloatBuffer().asReadOnlyBuffer();
@@ -140,6 +154,7 @@ public final class Player implements AutoCloseable {
   public void reset() {
     alive();
     reset(handle);
+    System.arraycopy(initialLabels, 0, labels, 0, labels.length);
   }
   public enum Property {
     BEGIN,
@@ -177,6 +192,10 @@ public final class Player implements AutoCloseable {
     for (int i = first; i < end; ++i) {
       int j = i * 24, kind = (int) rows.get(j + 6);
 
+      if (kind == 11 || (kind == 0 && rows.get(j + 7) == 0)) {
+        i = (int) rows.get(j + 23) - 1;
+        continue;
+      }
       if (kind == 2 && (rebuildPaths || moving[i] != null)) {
         paths[i] = moving[i] == null ? path(buffer(i), new Path()) : path(moving[i], paths[i]);
         if (rows.get(j + 18) == 1)
@@ -255,6 +274,14 @@ public final class Player implements AutoCloseable {
         int color = (int) rows.get(j + a);
         if (color == -1 || rows.get(j + a + 1) == 0 || (a == 13 && rows.get(j + 15) == 0))
           continue;
+        if (color <= -3) {
+          int k = i * 2 + (a - 11) / 2;
+          if (ramps[k] == null)
+            ramps[k] = new Ramp(rows, -3 - color);
+          paint.setShader(ramps[k].shader(rows, kind, x, y, r, kind == 1 ? r : b));
+        } else {
+          paint.setShader(null);
+        }
         paint.setBlendMode(color == -2 ? BlendMode.DST_OUT : BlendMode.SRC_OVER);
         paint.setColor(Math.max(0, color) | Math.round(rows.get(j + a + 1) * 255) << 24);
         paint.setStyle(a == 11 ? Paint.Style.FILL : Paint.Style.STROKE);
@@ -293,6 +320,63 @@ public final class Player implements AutoCloseable {
         }
       }
       c.restore();
+    }
+  }
+  // Android shaders are immutable. Rebuild only after geometry or stops change.
+  private static final class Ramp {
+    final int start;
+    final int[] colors;
+    final float[] offsets;
+    Shader shader;
+    float a, b, u, v;
+    Ramp(FloatBuffer rows, int first) {
+      start = first * 24;
+      colors = new int[4 * ((int) rows.get(start + 23) - first - 2) + 1];
+      offsets = new float[colors.length];
+      for (int i = 0; i < offsets.length; i += 4) {
+        offsets[i] = rows.get(start + (i / 4 + 1) * 24 + 7);
+        if (i > 0)
+          for (int k = 1; k < 4; ++k)
+            offsets[i - k] = offsets[i] + (offsets[i - 4] - offsets[i]) * k / 4;
+      }
+    }
+    Shader shader(FloatBuffer rows, int kind, float x, float y, float rx, float ry) {
+      boolean radial = rows.get(start + 16) == 1;
+      boolean box = rows.get(start + 17) == 1, rect = kind == 4;
+      float left = box ? x - (rect ? 0 : rx) : 0, top = box ? y - (rect ? 0 : ry) : 0;
+      float w = box ? rx * (rect ? 1 : 2) : 1, h = box ? ry * (rect ? 1 : 2) : 1;
+      float ax = left + rows.get(start + 7) * w, ay = top + rows.get(start + 8) * h;
+      float bx = (radial ? 0 : left) + rows.get(start + 9) * w;
+      float by = radial ? 0 : top + rows.get(start + 10) * h;
+      boolean dirty = shader == null || ax != a || ay != b || bx != u || by != v;
+      for (int i = 0; i < colors.length; i += 4) {
+        int pos = start + (i / 4 + 1) * 24;
+        int color = (int) rows.get(pos + 11) | Math.round(rows.get(pos + 12) * 255) << 24;
+        dirty |= colors[i] != color;
+        colors[i] = color;
+      }
+      if (dirty) {
+        // Approximate straight-alpha SVG interpolation on a premultiplied canvas.
+        for (int i = 4; i < colors.length; i += 4) {
+          int from = colors[i - 4], to = colors[i];
+          for (int k = 1; k < 4; ++k) {
+            int rgba = 0;
+            for (int shift = 0; shift <= 24; shift += 8) {
+              int l = (from >> shift) & 255, r = (to >> shift) & 255;
+              rgba |= ((l * k + r * (4 - k) + 2) / 4) << shift;
+            }
+            colors[i - k] = rgba;
+          }
+        }
+        a = ax;
+        b = ay;
+        u = bx;
+        v = by;
+        shader = radial
+            ? new RadialGradient(a, b, Math.max(u, Float.MIN_NORMAL), colors, offsets, Shader.TileMode.CLAMP)
+            : new LinearGradient(a, b, u, v, colors, offsets, Shader.TileMode.CLAMP);
+      }
+      return shader;
     }
   }
   private final Path clip = new Path();

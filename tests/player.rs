@@ -524,10 +524,150 @@ fn transforms_compose_within_budget() {
     ))
     .unwrap()
     .player();
-    assert!(
-        p.advance(1, 200., 200., &[event(1, "copy", Change::TranslateX(5.))])
-            .is_err()
-    );
     p.advance(0, 200., 200., &[]).unwrap();
     assert_eq!(&p.rows()[1][4..6], &[40., 50.]);
+    p.advance(1, 200., 200., &[event(1, "copy", Change::TranslateX(5.))])
+        .unwrap();
+    assert_eq!(&p.rows()[1][4..6], &[45., 50.]);
+}
+
+#[test]
+fn one_ramp_many_instances() {
+    let scene = Scene::parse(include_str!("../art/lanterns.svg")).unwrap();
+    let mut p = scene.player();
+    assert_eq!(p.rows().iter().filter(|r| r[6] == 11.).count(), 2);
+    assert!(!p.rows().iter().any(|r| r[6] == 5.));
+    p.advance(
+        0,
+        200.,
+        200.,
+        &[
+            event(0, "base", Change::Fill(0x778899)),
+            event(0, "ember", Change::FillOpacity(0.25)),
+        ],
+    )
+    .unwrap();
+    assert!(
+        p.rows()
+            .iter()
+            .any(|r| r[6] == 12. && r[11] == 0x778899 as f32)
+    );
+    let lights: Vec<_> = p.rows().iter().filter(|r| r[6] == 1.).collect();
+    assert_eq!(lights.len(), 6);
+    assert!(
+        lights
+            .iter()
+            .all(|v| v[11] == lights[0][11] && v[11] <= -3.)
+    );
+    assert_eq!(p.rows()[(-3. - lights[0][11]) as usize + 1][12], 0.25);
+}
+
+#[test]
+fn label_is_literal_isolated_and_resettable() {
+    let scene = Scene::parse(&xml("<text id='note' y='40'>start</text>")).unwrap();
+    let mut p = scene.player();
+    assert_eq!(p.set_text("note", "<夜> & ☀"), Ok(0));
+    for bad in ["x\ny", "\0", "\u{2028}", &"界".repeat(129)] {
+        assert!(p.set_text("note", bad).is_err())
+    }
+    assert_eq!(p.text(0), Some("<夜> & ☀"));
+    assert_eq!(scene.player().text(0), Some("start"));
+    assert_eq!(p.set_text("note", ""), Ok(0));
+    assert_eq!(p.text(0), Some(""));
+    p.reset();
+    assert_eq!(p.text(0), Some("start"));
+}
+
+#[test]
+fn ripple_and_fade_share_accepted_begins() {
+    let s = include_str!("../art/ripples.svg")
+        .replace("id=\"waveA\"", "id=\"waveA\" restart=\"whenNotActive\"");
+    let scene = Scene::parse(&s).unwrap();
+    let mut p = scene.player();
+    assert_eq!(p.advance(0, 200., 200., &[]), Ok(Wake::Idle));
+    let e = [
+        event(1, "waveA", Change::Begin),
+        event(500, "waveB", Change::Begin),
+        event(700, "waveA", Change::Begin),
+    ];
+    p.advance(801, 200., 200., &e).unwrap();
+    let waves: Vec<_> = p.rows().iter().filter(|r| r[6] == 1.).collect();
+    assert_eq!(waves[0][9], 78.);
+    assert_eq!(waves[0][12], 0.9);
+    assert!(waves[1][9] < 78. && waves[1][12] > 0.9);
+    assert_eq!(p.advance(2100, 200., 200., &[]), Ok(Wake::Idle));
+    p.reset();
+    assert_eq!(p.advance(100, 200., 200., &[]), Ok(Wake::Idle));
+}
+
+#[test]
+fn gradient_boundaries() {
+    let s = include_str!("../art/halo.svg");
+    for bad in [
+        s.replace("stop-opacity", "offset"),
+        s.replace("stop-color=\"#fff7da\"", "stop-color=\"none\""),
+        s.replace("id=\"light\"", "id=\"light\" spreadMethod=\"reflect\""),
+        s.replace(".35;1;.35", ".35;2;.35"),
+        s.replace("<circle", "<rect width=\"5\" height=\"5\"")
+            .replace("</circle>", "</rect>"),
+    ] {
+        assert!(Scene::parse(&bad).is_err())
+    }
+}
+
+#[test]
+fn cutout_rows_are_geometry_and_never_ramps() {
+    let raw = xml(
+        "<defs><linearGradient id='g'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><clipPath id='c'><circle r='20' fill='url(#g)'><animate attributeName='r' to='40' dur='1s'/></circle></clipPath></defs><rect clip-path='url(#c)' width='50' height='50'/>",
+    );
+    assert!(Scene::parse(&raw).is_err());
+    let mut p = Scene::parse(&raw.replace("url(#g)", "blue"))
+        .unwrap()
+        .player();
+    p.advance(30, 200., 200., &[]).unwrap();
+    let r = p.rows()[0];
+    assert_eq!((r[6], r[9], r[23]), (8., 20.6, 2.));
+}
+#[test]
+fn static_gradient_fallbacks() {
+    let s = xml(
+        "<defs><radialGradient id='g'><stop offset='0' stop-color='red'><animate attributeName='stop-color' to='blue' dur='2s'/></stop><stop offset='1' stop-color='black'/></radialGradient></defs><rect width='110' height='45' fill='url(#g)'/>",
+    );
+    assert!(Scene::parse(&s).is_err());
+    let scene = Scene::parse_with(
+        &s,
+        Options {
+            mode: LoadMode::Loose,
+            color: 0,
+        },
+    )
+    .unwrap();
+    assert!(scene.pixels(0).is_some());
+    assert!(
+        scene
+            .warnings()
+            .iter()
+            .any(|s| s.contains("initial gradient stop"))
+    );
+
+    let s = include_str!("../art/halo.svg")
+        .replace("id=\"light\"", "id=\"light\" spreadMethod=\"reflect\"");
+    let scene = Scene::parse_with(
+        &s,
+        Options {
+            mode: LoadMode::Loose,
+            color: 0,
+        },
+    )
+    .unwrap();
+    assert!(
+        scene
+            .warnings()
+            .iter()
+            .any(|s| s.contains("initial gradient stop"))
+    );
+    let s = xml(
+        "<defs><linearGradient id='g'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect fill='url(#g)' width='50' height='50' rx='4' ry='7'/>",
+    );
+    assert!(Scene::parse(&s).unwrap().pixels(0).is_some());
 }

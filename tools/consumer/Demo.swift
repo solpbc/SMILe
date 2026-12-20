@@ -11,7 +11,7 @@ import SwiftUI
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
             <circle id="light" cx="50" cy="50" r="12" fill="#ffac24">
               <animate id="go" attributeName="r" begin="indefinite" dur="100ms" values="12;32"/>
-            </circle>
+            </circle><text id="note" y="14">start</text>
           </svg>
           """
         let player = try! Player(Data(svg.utf8))
@@ -19,6 +19,8 @@ import SwiftUI
           let wake = try! player.draw(context, time, size)
           precondition(wake == expected)
         }
+        try! player.setText("note", "夜 & day")
+        precondition((try? player.setText("note", "x\ny")) == nil)
         try! player.input(0, "go", .begin)
         do {
           try player.input(0, "bad\0id", .begin)
@@ -63,6 +65,18 @@ import SwiftUI
         p.reset()
         _ = try! p.draw(context, 0, size)
         _ = try! q.draw(context, 5000, size)
+        let label = try! Player(Data("""
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+            <text id="n" x="50" y="82" text-anchor="middle" font-size="10" fill="#fc47d1">word</text>
+          </svg>
+          """.utf8))
+        for step in 0...2 {
+          if step == 1 { try! label.setText("n", "") }
+          if step == 2 { label.reset() }
+          var slice = context
+          slice.translateBy(x: CGFloat(step - 1) * size.width / 4, y: 0)
+          _ = try! label.draw(slice, 0, size)
+        }
         let available = CGSize(width: 220, height: 260)
         let margin: CGFloat = max(14, 32)
         let side = Player.squareSide(available, inset: margin, round: true)

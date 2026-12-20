@@ -19,11 +19,11 @@ Groups and marks inherit fill (black), stroke (none), fill-opacity and stroke-op
 
 ## Reuse and layout
 
-Put reusable geometry directly inside a root defs block. A [use](../art/use.svg) takes a local href beginning with # and optional x and y offsets. A [symbol](../art/symbol.svg) requires a viewBox and takes its width and height from the use. It clips at the instance edges and honors preserveAspectRatio. Geometry definitions contain static vector marks and groups. Keep use outside definitions. To move a copy from the host, give its enclosing group an ID. Definitions, their copies and the use itself have no host targets.
+Put reusable geometry directly inside a root defs block. A [use](../art/use.svg) takes a local href beginning with # and optional x and y offsets. A [symbol](../art/symbol.svg) requires a viewBox and takes its width and height from the use. It clips at the instance edges and honors preserveAspectRatio. Geometry definitions contain static vector marks and groups. Keep use outside definitions. Give a use element an ID to change its opacity. For a copy without a symbol viewport, you can also change its scale and translation. The x and y offsets stay inside the transform. IDs inside copied geometry remain private.
 
 ## Paint and effects
 
-The native canvases draw solid geometry, paths and text. Complex paint compiles once with [resvg](https://github.com/linebender/resvg) to a transparent bitmap. The compiler can move a rigid transform or fade onto a group outside the cached paint. Put other live geometry in separate elements. The [moving gradient](../art/layered.svg) shows this arrangement. Bitmap contents have no live IDs. Large zoom factors can soften their edges.
+The native canvases draw solid geometry, paths, text and live gradients. Complex paint compiles once with [resvg](https://github.com/linebender/resvg) to a transparent bitmap. The compiler can move a rigid transform or fade onto a group outside the cached paint. Put other live geometry in separate elements. The [moving gradient](../art/layered.svg) shows this arrangement. Bitmap contents have no live IDs. Large zoom factors can soften their edges.
 
 | Feature | Accepted form |
 | --- | --- |
@@ -35,10 +35,20 @@ The native canvases draw solid geometry, paths and text. Complex paint compiles 
 
 Define resources directly in defs with unique IDs. Use 1 to 32 children per gradient, tile, mask or clip. A layer contains a single shape or grouped shapes, at most 64 elements including the group. Four marks per layer can carry effects. Use fill, stroke, stroke-width, fill-rule and opacities on these shapes. Static layers also accept line caps and joins. Keep dashes and changing geometry on live vectors. A [shape fade](../art/mark-fade.svg) composites its fill and stroke together. A fully transparent cached layer fails loading.
 
+### Live gradients
+
+Use a pad gradient with 2 to 32 stops, no gradientTransform and no separate focal point. Give each mark its own fill or stroke reference. These forms draw directly on the canvas.
+
+- With gradientUnits="userSpaceOnUse", give numeric coordinates for a [linear gradient on a moving path](../art/curtain.svg) or a radial gradient on any vector mark. Set both endpoints or the centre and radius.
+- With the default objectBoundingBox units, use either gradient on a [circle](../art/halo.svg), or a vertical or horizontal linear gradient on a rectangle or ellipse. The gradient follows the mark as it moves and grows.
+- Inside a stop, animate stop-color or stop-opacity with animate or set. Keep offset fixed. For host control, name the stop and send Fill or FillOpacity. All [copies](../art/lanterns.svg) share the change. Use fill-opacity on a single shape to change just that one.
+
+A live gradient takes one row plus one per stop, shared by all marks. It uses no bitmap slots. The watch adapters sample extra colors between stops to approximate SVG interpolation through transparency. Put filters, masks and static paint in separate layers. Animated stops cannot be baked into a bitmap.
+
 ### Moving cutouts
 
 - A [clip](../art/cutout.svg) can animate one rectangular or circular opening. Zero width, height or radius hides everything inside. For an [opaque white mask](../art/iris.svg), specify maskUnits="userSpaceOnUse" and a numeric region. Put other effects on a separate group.
-- A [black and white stencil](../art/stencil.svg) can reveal a solid rectangle covering the viewBox. Use default mask units, at most 64 elements per stencil and up to four stencils. Draw white to add the rectangle’s ink and black to erase from its isolated layer. Separate ink and erasure into different groups when fading. Use clocked shapes without IDs inside the mask. This keeps the animated paths on the native canvas. General animated grayscale masks and changing gradient stops remain outside this profile.
+- A [black and white stencil](../art/stencil.svg) can reveal a solid rectangle covering the viewBox. Use default mask units, at most 64 elements per stencil and up to four stencils. Draw white to add the rectangle’s ink and black to erase from its isolated layer. Separate ink and erasure into different groups when fading. Use clocked shapes without IDs inside the mask. This keeps the animated paths on the native canvas. General animated grayscale masks remain outside this profile.
 
 ## Text, images and inline styles
 
@@ -59,9 +69,9 @@ Put animations directly inside the target. One animation can write each property
 
 For animate and animateTransform, calcMode defaults to linear. paced spaces distinct consecutive values by distance and omits keyTimes. Use it for numeric, color, scale or translate tracks. discrete switches at each key time. spline requires one set of four keySplines numbers in [0,1] per interval. Separate sets with semicolons. Optional keyTimes must match the values and increase strictly from zero to one. A discrete list can end earlier. Without keyTimes, discrete assigns each value an equal interval. Other modes space the values evenly between the endpoints.
 
-A [linked start](../art/linked.svg) can follow one animation’s begin or end with a clock offset. A clock followed by a semicolon and a linked time can seed a periodic chain. Use a positive period up to one day, default restart, one writer per property and intervals that fit the period. Every dependency must advance or preserve time. Manual events, overlapping intervals and unseeded cycles cannot drive these links.
+A [linked start](../art/linked.svg) can follow one animation’s begin or end with a clock offset. A clock followed by a semicolon and a linked time can seed a periodic chain. Use a positive period up to one day, default restart, one writer per property and intervals that fit the period. Every dependency must advance or preserve time. For a manual trigger, use a direct link such as `begin="waveA.begin"` with no offset or clock seed. Each accepted start, including a restart, starts the linked track at the same instant. Stopping the trigger leaves that track running on its own schedule. Manual end links, chains from manual starts, overlapping periodic intervals and unseeded cycles are outside the profile.
 
-Start an indefinite track with Begin. End stops a manual run. restart defaults to always. whenNotActive ignores a new start during a run. never accepts just the first start. Rotate replaces a single authored rotation and keeps its pivot. Scale replaces a group transform with a uniform scale. TranslateX and TranslateY set its matrix offsets. Opacity changes a group. Fill and Stroke take packed RGB integers. FillOpacity, StrokeOpacity and StrokeWidth affect the corresponding paints. X and Y move a circle or ellipse centre or a rectangle origin. Radius changes a circle. Width and Height resize a rectangle. Text accepts Fill and FillOpacity. The [C enum](../smile.h) gives the event order used in fixture traces. A property with a track cannot accept base changes.
+Start an indefinite track with Begin. End stops a manual run. restart defaults to always. whenNotActive ignores a new start during a run. never accepts just the first start. Rotate replaces a single authored rotation and keeps its pivot. Scale replaces a group transform with a uniform scale. TranslateX and TranslateY set its matrix offsets. Opacity changes a group. Fill and Stroke take packed RGB integers. FillOpacity, StrokeOpacity and StrokeWidth affect the corresponding paints. X and Y move a circle or ellipse centre or a rectangle origin. Radius changes a circle. Width and Height resize a rectangle. Text accepts X, Y, Fill and FillOpacity. See [label replacement](embed.md#replace-a-label). The [C enum](../smile.h) gives the event order used in fixture traces. A property with a track cannot accept base changes.
 
 Send ordered events from the last sample through the requested millisecond. Ties run in input order. A bad batch leaves the pose and clock unchanged. Reset and replay the original inputs to seek backwards. Each player keeps its own clock and latest inputs. Wake reports continuous motion, a future change time or idle until input.
 
@@ -86,3 +96,5 @@ For group rows, slot 7 carries opacity and 23 holds the exclusive end row. Clip 
 Rows 7 and 8 in the kind field start a rectangular or circular clip. Read geometry as for the corresponding mark. Kind 9 starts a rectangular clip and an isolated stencil layer. Inside that layer paint −2 means destination-out. Kind 10 composites a whole group with destination-out and the opacity in slot 7. Each of these containers ends at the exclusive index in slot 23.
 
 For a bitmap, slots 7 through 10 give its destination rectangle. Slots 16 and 17 give pixel dimensions. Read premultiplied RGBA bytes from smile_pixels. For text, smile_text returns UTF-8 bytes. Slots 7 through 10 give x, baseline y, size and anchor index. Slots 16 through 18 give family index, bold and italic flags. Indices start at zero in the order listed above.
+
+Paint values at or below −3 refer to a live gradient. Subtract the value from −3 to get the zero-based header index. Skip a kind 11 header and its kind 12 stops when drawing, resuming at the exclusive index in slot 23. Header slots 7 through 10 hold x1, y1, x2, y2 for linear or cx, cy, r, 0 for radial. Slot 16 is 1 for radial and 0 for linear. Slot 17 is 1 for bounding box fractions and 0 for local user units. Stop slots 7, 11 and 12 hold offset, RGB and opacity. Multiply stop opacity by the mark’s paint opacity.

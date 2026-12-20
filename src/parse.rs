@@ -3,6 +3,7 @@
 use super::*;
 mod clip;
 mod content;
+mod gradient;
 mod import;
 mod layer;
 mod schedule;
@@ -284,9 +285,9 @@ fn track(
         ("cy", 1 | 3) | ("y", 4) => (8, -8192., 8192.),
         ("r", 1) | ("rx", 3) | ("width", 4) => (9, 0., 8192.),
         ("ry", 3) | ("height", 4) => (10, 0., 8192.),
-        ("fill", 1..=4) => (11, 0., 255.),
+        ("fill", 1..=4) | ("stop-color", 12) => (11, 0., 255.),
         ("stroke", 1..=4) => (13, 0., 255.),
-        ("fill-opacity", 1..=4) => (12, 0., 1.),
+        ("fill-opacity", 1..=4) | ("stop-opacity", 12) => (12, 0., 1.),
         ("stroke-opacity", 1..=4) => (14, 0., 1.),
         ("stroke-width", 1..=4) => (15, 0., 256.),
         ("d", 2) if n.parent().is_some_and(|p| p.has_tag_name("path")) => (23, 0., 0.),
@@ -513,6 +514,7 @@ fn track(
         link,
         location: err(n, ""),
         period: None,
+        manual: None,
         dur,
         span,
         active_span,
@@ -696,10 +698,28 @@ impl Scene {
             }
             return self.clipped(n, parent, depth, def);
         }
-        if layer::needed(n) {
+        if layer::needed(n) && !gradient::live(n) {
             return layer::compile(self, n, parent);
         }
         self.vector(n, parent, depth, false)
+    }
+    fn animation(&mut self, c: Xml, i: usize, kind: u8, row: &Row) -> Res<()> {
+        let Some(t) = track(c, i, kind, row, &self.nodes[i].path, &mut self.import)? else {
+            return Ok(());
+        };
+        if matches!(t.target, Target::Path(_)) {
+            self.nodes[i].base[23] = 1.;
+        }
+        if self.tracks.len() >= 128 {
+            return Err(err(c, "budget: over 128 tracks"));
+        }
+        if self.tracks.iter().any(|o| o.node == i && o.slot == t.slot) {
+            self.import
+                .warn(c, "skipped conflicting animation (multiple writers)")?;
+            return Ok(());
+        }
+        self.tracks.push(t);
+        Ok(())
     }
     fn vector(&mut self, n: Xml, parent: Option<usize>, depth: usize, clipped: bool) -> Res<()> {
         if depth > 12 || self.nodes.len() >= 256 {
@@ -715,7 +735,7 @@ impl Scene {
                 0,
                 "opacity font-family font-size font-style font-weight text-anchor",
             ),
-            "use" => (0, "x y href width height"),
+            "use" => (0, "x y href width height opacity"),
             "symbol" if in_defs(n) => (0, "viewBox preserveAspectRatio"),
             "circle" => {
                 row[7] = coord("cx")?;
@@ -784,7 +804,7 @@ impl Scene {
         }
         for (k, j) in [("fill", 11), ("stroke", 13)] {
             if let Some(s) = n.attribute(k) {
-                row[j] = paint(n, s)?
+                row[j] = gradient::ink(self, n, s)?
             }
         }
         for (k, j, max) in [
@@ -866,6 +886,7 @@ impl Scene {
             row[..6].copy_from_slice(&combined)
         }
         let mut instance = None;
+        let mut offset = None;
         if kind == 0 {
             row[7] = number(n, n.attribute("opacity").unwrap_or("1"), 0., 1.)?;
         }
@@ -880,12 +901,7 @@ impl Scene {
             } else if n.has_attribute("width") || n.has_attribute("height") {
                 return Err(err(n, "only symbols have instance dimensions"));
             }
-            let m = concat(
-                row[..6].try_into().unwrap(),
-                [1., 0., 0., 1., coord("x")?, coord("y")?],
-            );
-            row[..6].copy_from_slice(&m);
-            pivot = None;
+            offset = Some([coord("x")?, coord("y")?]);
             instance = Some(target);
         }
         if n.has_tag_name("symbol") {
@@ -898,9 +914,13 @@ impl Scene {
                 row[..6].copy_from_slice(&fit(view, r[9], r[10], ratio));
             }
         }
+        if self.nodes.len() >= 256 {
+            return Err(err(n, "budget: reduce marks"));
+        }
         let i = self.nodes.len();
         self.nodes.push(Node {
-            id: if in_defs(n) || n.has_tag_name("use") {
+            offset,
+            id: if in_defs(n) {
                 String::new()
             } else {
                 n.attribute("id").unwrap_or("").into()
@@ -920,22 +940,7 @@ impl Scene {
                 c.tag_name().name(),
                 "animate" | "animateTransform" | "animateMotion" | "set"
             ) {
-                let Some(t) = track(c, i, kind, &row, &self.nodes[i].path, &mut self.import)?
-                else {
-                    continue;
-                };
-                if matches!(t.target, Target::Path(_)) {
-                    self.nodes[i].base[23] = 1.;
-                }
-                if self.tracks.len() >= 128 {
-                    return Err(err(c, "budget: over 128 tracks"));
-                }
-                if self.tracks.iter().any(|o| o.node == i && o.slot == t.slot) {
-                    self.import
-                        .warn(c, "skipped conflicting animation (multiple writers)")?;
-                    continue;
-                }
-                self.tracks.push(t)
+                self.animation(c, i, kind, &row)?;
             } else if kind == 0 {
                 self.visit(c, Some(i), depth + 1)?
             } else {
@@ -1047,6 +1052,9 @@ pub fn compile(xml: &str, options: Options) -> Res<Scene> {
                         }
                     } else {
                         layer::validate(c, view)?;
+                        if gradient::animated(c) {
+                            gradient::compile(&mut scene, c)?;
+                        }
                     }
                     continue;
                 }
@@ -1090,7 +1098,7 @@ pub fn compile(xml: &str, options: Options) -> Res<Scene> {
             scene.visit(n, None, 1)?
         }
     }
-    if scene.nodes.is_empty()
+    if scene.nodes.iter().all(|n| n.base[6] >= 11.)
         || (scene.import.loose
             && !scene
                 .nodes

@@ -121,11 +121,44 @@ unsafe extern "C" fn smile_span(h: &Smile, index: i32, size: &mut u32) -> *const
 #[unsafe(no_mangle)]
 unsafe extern "C" fn smile_text(h: &Smile, index: u32, size: &mut u32) -> *const u8 {
     *size = 0;
-    if let Some(s) = h.player.as_ref().and_then(|p| p.scene.text(index as usize)) {
+    if let Some(s) = h.player.as_ref().and_then(|p| p.text(index as usize)) {
         *size = s.len() as u32;
         s.as_ptr()
     } else {
         std::ptr::null()
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_set_text(
+    h: &mut Smile,
+    name: *const c_char,
+    data: *const u8,
+    size: u32,
+) -> i32 {
+    let mut apply = || -> Result<usize, &'static str> {
+        if name.is_null() || size > 512 || (size > 0 && data.is_null()) {
+            return Err("invalid label");
+        }
+        let name = unsafe { CStr::from_ptr(name) }
+            .to_str()
+            .map_err(|_| "invalid id")?;
+        let bytes = if size == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, size as usize) }
+        };
+        let text = std::str::from_utf8(bytes).map_err(|_| "expected UTF-8 text")?;
+        h.player
+            .as_mut()
+            .ok_or("missing player")?
+            .set_text(name, text)
+    };
+    match apply() {
+        Ok(i) => i as i32,
+        Err(msg) => {
+            h.error = CString::new(msg).unwrap();
+            -2
+        }
     }
 }
 #[unsafe(no_mangle)]

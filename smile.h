@@ -18,6 +18,8 @@ void smile_reset(Smile*);
 const float* smile_span(const Smile*, int32_t index, uint32_t* size);
 // Borrowed UTF-8, size in bytes.
 const uint8_t* smile_text(const Smile*, uint32_t index, uint32_t* size);
+// Replace a label immediately. Returns its row or -2. Read text again after edits.
+int32_t smile_set_text(Smile*, const char* id, const uint8_t* text, uint32_t size);
 // Premultiplied sRGB RGBA for a layer. Size in bytes.
 const uint8_t* smile_pixels(const Smile*, uint32_t index, uint32_t* size);
 enum SmileProperty {
