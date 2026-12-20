@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT · Copyright (c) 2026 sol pbc -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>SMILe playground</title>
+<style>@@CSS@@</style>
+</head>
+<body>
+<header>
+<h1><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 16a14 14 0 0 0 28 0M11 8v6M25 8v6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg> SMILe <span>playground</span></h1>
+<div class="row">
+<button id="open">open SVG</button><button id="save">save SVG</button>
+<input type="file" id="file" hidden accept=".svg,image/svg+xml">
+</div>
+</header>
+<main>
+<div id="load" role="status">starting the Rust player…</div>
+<section id="workspace" hidden>
+<div class="bar">
+<label class="choose">example <select id="examples"></select></label>
+<button id="reset">restore</button>
+<select id="mode" aria-label="import mode"><option value="strict">strict</option><option value="loose">loose</option></select>
+<label class="color">ink <input type="color" id="ink" value="#62ebc4" title="default for currentColor"></label>
+</div>
+<div class="columns">
+<div class="left">
+<div class="toolbar row">
+<select id="device" aria-label="display"><option value="wear">round · 454</option><option value="apple">rectangle · 416 × 496</option><option value="square">square · 360</option></select>
+<select id="zoom" aria-label="zoom"><option value="fit">fit</option><option value="pixel">1∶1 pixels</option><option value="large">2×</option></select>
+<button id="compare" aria-pressed="false">compare</button>
+</div>
+<div id="viewport">
+<div id="stage">
+<div class="unit">
+<div id="case" class="wear"><canvas id="screen" role="img" aria-label="SMILe watch preview"></canvas></div>
+<span class="caption">SMILe</span>
+</div>
+<div class="unit" id="browserUnit" hidden>
+<div id="browser" class="wear"><iframe title="browser SVG reference" sandbox="allow-same-origin"></iframe></div>
+<span class="caption">browser SMIL</span>
+</div>
+</div>
+</div>
+<div id="refNote" hidden></div>
+<div class="row settings">
+<label><input id="safe" type="checkbox"> fit corners</label>
+<label>inset <input id="inset" type="number" min="0" max="150" value="8" aria-label="inset in pixels"> px</label>
+<span id="state"></span>
+</div>
+<div class="transport">
+<div class="row ticks"><output id="time">0.000 s</output><span id="wake"></span><label>range <input type="number" id="end" min="1" max="1000000000" value="6"> s</label></div>
+<input type="range" id="seek" aria-label="position in milliseconds" min="0" max="6000" value="0" step="1">
+<div class="row playback">
+<button id="start" title="return to zero" aria-label="return to zero">↺</button>
+<button id="back" title="previous frame" aria-label="previous frame">−1</button>
+<button id="play">play</button>
+<button id="next" title="next frame" aria-label="next frame">+1</button>
+<select id="rate" aria-label="playback speed"><option>0.1×</option><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option></select>
+<select id="fps" aria-label="frame rate"><option>10 fps</option><option>15 fps</option><option selected>30 fps</option><option>60 fps</option></select>
+</div>
+</div>
+</div>
+<div class="right">
+<div class="tabs row"><button id="sourceTab" aria-pressed="true">SVG source</button><button id="hostTab" aria-pressed="false">host inputs</button><span id="bytes"></span></div>
+<div id="sourcePanel">
+<div id="editor"><pre id="syntax" aria-hidden="true"></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" id="xml" aria-label="SVG source"></textarea></div>
+</div>
+<div id="hostPanel" hidden>
+<div id="inputs"></div>
+<div class="rule"></div>
+<div class="row"><strong>recorded inputs</strong><span id="count"></span></div>
+<p>each change adds a row at the playhead. replay from zero or load a trace from a watch test.</p>
+<div class="row"><button id="replay">replay</button><button id="export">save trace</button><button id="import">load trace</button><button id="clear">clear</button></div>
+<input id="tracefile" hidden type="file" accept=".txt,text/plain">
+<pre id="trace"></pre>
+</div>
+<div id="result" role="status"></div>
+</div>
+</div>
+<p id="message" role="alert" hidden></p>
+</section>
+<section class="below">
+<div><h2>try the gauge</h2><p>choose <button class="link" id="gauge">gauge</button> and open host inputs. move the hand or start the ring. select replay to see your changes from the start.</p></div>
+<div><h2>bring your own drawing</h2><p>drop a file here or paste SVG into the editor. strict stops on unsupported features. loose can skip parts of the drawing. ink sets the default for <code>currentColor</code>. compare works with unedited examples.</p></div>
+</section>
+<footer>
+<p>the playground reads files locally. save your drawing and trace before editing or switching examples. this preview uses browser fonts and shows display pixels. timing and battery use vary on hardware.</p>
+<div class="row"><a href="https://github.com/solpbc/SMILe" target="_blank" rel="noopener">source</a><a href="https://github.com/solpbc/SMILe/blob/main/docs/profile.md" target="_blank" rel="noopener">supported SVG</a><button class="link" id="offline">save playground</button><button class="link" id="license">licenses</button></div>
+</footer>
+<dialog><button id="dismiss">close</button><pre>@@LICENSE@@</pre></dialog>
+</main>
+<script type="module">
+@@PLAYER@@
+@@APP@@
+</script>
+</body></html>

@@ -14,3 +14,10 @@ format:
 	cargo fmt
 clean:
 	cargo clean
+
+.PHONY: web web-test
+web:
+	python3 web/build.py
+web-test: web
+	python3 tools/playground.py
+	python3 tools/web.py

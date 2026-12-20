@@ -72,6 +72,29 @@ def accepted(mean, local):
     return mean < 8 and local < 20
 
 
+def verify(scene, crop, original, mean, local):
+    if scene in groups["fonts"]:
+
+        def glyph(im):
+            pixels = np.asarray(im).astype(float)
+            ink = pixels.max(axis=2)
+            y, x = np.where(ink > 64)
+            return np.array([x.min(), y.min(), x.max(), y.max()]), ink.sum()
+
+        left, mass = glyph(crop)
+        right, refmass = glyph(original)
+        assert mean < 8 and 0.72 < mass / refmass < 1.4
+        assert all(abs(left - right) <= np.array([15, 6, 15, 6]))
+
+        def ink_color(image):
+            rgb = np.asarray(image, dtype=float)
+            return np.median(rgb[rgb.max(axis=2) > 225], axis=0)
+
+        assert max(abs(ink_color(crop) - ink_color(original))) < 12
+    else:
+        assert accepted(mean, local), (scene, mean, local)
+
+
 def check(browser, scene, times):
     xml = Path("art", scene + ".svg").read_text()
     events = trace(scene).read_text() if trace(scene) else ""
@@ -162,27 +185,7 @@ def check(browser, scene, times):
             assert not accepted(
                 *errors(scene, Image.new("RGB", crop.size), original)
             ), "blank control passed"
-            if scene in groups["fonts"]:
-
-                def glyph(im):
-                    pixels = np.asarray(im).astype(float)
-                    ink = pixels.max(axis=2)
-                    y, x = np.where(ink > 64)
-                    return np.array([x.min(), y.min(), x.max(), y.max()]), ink.sum()
-
-                left, mass = glyph(crop)
-                right, refmass = glyph(original)
-                print("font", left, right, round(mass / refmass, 3))
-                assert mean < 8 and 0.72 < mass / refmass < 1.4
-                assert all(abs(left - right) <= np.array([15, 6, 15, 6]))
-
-                def ink_color(image):
-                    rgb = np.asarray(image, dtype=float)
-                    return np.median(rgb[rgb.max(axis=2) > 225], axis=0)
-
-                assert max(abs(ink_color(crop) - ink_color(original))) < 12
-            else:
-                assert accepted(mean, local), (path, mean, local)
+            verify(scene, crop, original, mean, local)
             report.append(
                 {
                     "scene": scene,
@@ -214,21 +217,22 @@ def check(browser, scene, times):
     sheet.save(dest / f"{scene}-pair.png")
 
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME"))
-    for scene, times in select(sys.argv[1:]):
-        check(browser, scene, times)
-    browser.close()
+if __name__ == "__main__":
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME"))
+        for scene, times in select(sys.argv[1:]):
+            check(browser, scene, times)
+        browser.close()
 
-with (dest / "report.csv").open("w", newline="") as output:
-    writer = csv.DictWriter(output, fieldnames=report[0].keys(), lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(report)
-for platform in ["apple", "wear"]:
-    rows = [r for r in report if r["side"] == platform]
-    print(
-        platform,
-        len(rows),
-        "poses, maxima",
-        {k: max(r[k] for r in rows) for k in list(rows[0])[3:]},
-    )
+    with (dest / "report.csv").open("w", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=report[0].keys(), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(report)
+    for platform in ["apple", "wear"]:
+        rows = [r for r in report if r["side"] == platform]
+        print(
+            platform,
+            len(rows),
+            "poses, maxima",
+            {k: max(r[k] for r in rows) for k in list(rows[0])[3:]},
+        )

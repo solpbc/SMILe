@@ -1,6 +1,8 @@
 # SMILe
 
-SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust reads the drawing and calculates each pose. SwiftUI Canvas and Android Canvas draw it. The app supplies time and can move a gauge needle while an animation pulses at its tip.
+SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust reads the drawing and calculates each pose. SwiftUI Canvas, Android Canvas and the browser’s Canvas 2D draw it. The app supplies time and can move a gauge needle while an animation pulses at its tip.
+
+[Open the playground](https://solpbc.github.io/SMILe/) to edit a drawing and replay watch inputs. The browser runs the Rust player in WebAssembly. [Embed the web component or build an offline copy](docs/web.md).
 
 [Embed the player](docs/embed.md) as a local Swift package, an Android AAR, a Rust crate or a C library. Build both watch packages from source. The player uses system fonts and embedded PNGs. It loads no external resources and runs no scripts.
 
