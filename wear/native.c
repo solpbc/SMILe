@@ -30,6 +30,11 @@ jobject JNI(span)(JNIEnv *env, jclass cls, jlong handle, jint index) {
     const float *p = smile_span(PLAYER,index,&n);
     return p ? (*env)->NewDirectByteBuffer(env,(void *)p,n*sizeof(float)) : NULL;
 }
+jobject JNI(pixels)(JNIEnv *env, jclass cls, jlong handle, jint index) {
+    uint32_t n;
+    const uint8_t *p=smile_pixels(PLAYER,index,&n);
+    return p ? (*env)->NewDirectByteBuffer(env,(void *)p,n) : NULL;
+}
 jlong JNI(sample)(JNIEnv *env, jclass cls, jlong handle, jlong ms, jfloat w, jfloat h) {
     return smile_draw(PLAYER,ms,w,h);
 }

@@ -269,3 +269,31 @@ fn instance_scope_and_limits() {
         assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
     }
 }
+
+#[test]
+fn static_paint_is_shared_and_bounded() {
+    let scene = Scene::parse(include_str!("../art/layered.svg")).unwrap();
+    let index = (0..scene.cost().0)
+        .find(|&i| scene.pixels(i).is_some())
+        .unwrap();
+    let data = scene.pixels(index).unwrap();
+    assert_eq!(data.len(), 400 * 400 * 4);
+    let mut p = scene.player();
+    for t in 0..500 {
+        let w = 200. + t as f32;
+        p.advance(t, w, w, &[]).unwrap();
+        assert_eq!(data.as_ptr(), scene.pixels(index).unwrap().as_ptr());
+        assert_eq!(p.rows()[index][..6], p.rows()[index + 1][..6]);
+    }
+    for bad in [
+        "<rect width='1' height='1' fill='url(#missing)'/>",
+        "<defs><pattern id='x' width='1' height='1000' patternUnits='userSpaceOnUse'><circle r='2'/></pattern></defs>",
+        "<defs><pattern id='x' width='2' height='2' patternUnits='userSpaceOnUse'><circle r='2' fill='url(#x)'/></pattern></defs>",
+        "<circle r='2' opacity='0.5'><set attributeName='r' to='3' dur='1s'/></circle>",
+        "<circle r='1' style='mix-blend-mode:multiply'/>",
+        "<circle r='1' fill='url(file:///tmp/test)'/>",
+        &"<circle r='10' opacity='0.1'/>".repeat(5),
+    ] {
+        assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
+    }
+}

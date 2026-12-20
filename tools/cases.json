@@ -65,5 +65,39 @@
     "slice": [
       0
     ]
+  },
+  "paint": {
+    "linear": [
+      0
+    ],
+    "radial": [
+      0
+    ],
+    "pattern": [
+      0
+    ],
+    "opacity": [
+      0
+    ],
+    "fade": [
+      240,
+      770
+    ],
+    "blend": [
+      0
+    ],
+    "alpha": [
+      0
+    ],
+    "dashes": [
+      0
+    ],
+    "evenodd": [
+      0
+    ],
+    "layered": [
+      0,
+      600
+    ]
   }
 }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <radialGradient id="spot" fx="32%" fy="30%">
+  <stop offset="0" stop-color="#fffacd"/>
+  <stop offset="1" stop-color="#168080"/>
+  </radialGradient>
+  </defs>
+  <circle cx="100" cy="100" r="71" fill="url(#spot)"/>
+</svg>

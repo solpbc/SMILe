@@ -77,6 +77,20 @@ unsafe extern "C" fn smile_span(h: &Smile, index: i32, size: &mut u32) -> *const
     data.as_ptr()
 }
 #[unsafe(no_mangle)]
+unsafe extern "C" fn smile_pixels(h: &Smile, index: u32, size: &mut u32) -> *const u8 {
+    *size = 0;
+    if let Some(data) = h
+        .player
+        .as_ref()
+        .and_then(|p| p.scene.pixels(index as usize))
+    {
+        *size = data.len() as u32;
+        data.as_ptr()
+    } else {
+        std::ptr::null()
+    }
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn smile_queue(
     h: &mut Smile,
     at: i64,

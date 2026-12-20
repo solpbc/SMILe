@@ -7,6 +7,7 @@ final class Player {
     struct Failure: Error { let reason: String }
     private let handle: OpaquePointer
     var rebuildPaths = false
+    private let layers: [Image?]
     private let paths: [Path?]
 
     init(_ data: Data) throws {
@@ -20,7 +21,18 @@ final class Player {
         }
         handle = h
         var count: UInt32 = 0
-        _ = smile_span(h, -1, &count)
+        let rows = smile_span(h, -1, &count)!
+        layers = (0..<Int(count)/24).map { index -> Image? in
+            var size: UInt32 = 0
+            guard let p = smile_pixels(h, UInt32(index), &size) else { return nil }
+            let w = Int(rows[index*24+16]), hgt = Int(rows[index*24+17])
+            let provider = CGDataProvider(data: Data(bytes: p, count: Int(size)) as CFData)!
+            let cg = CGImage(width: w, height: hgt, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: w*4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+            return Image(decorative: cg, scale: 1)
+        }
         paths = (0..<Int(count)/24).map { Self.path(h, $0) }
     }
     private static func path(_ h: OpaquePointer, _ index: Int) -> Path? {
@@ -79,7 +91,10 @@ final class Player {
                     group.clip(to: Path(box).applying(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5))))
                 }
                 let end = Int(row[23])
-                render(group, next..<end)
+                if row[7] < 1 {
+                    group.opacity = Double(row[7])
+                    group.drawLayer { child in render(child, next..<end) }
+                } else { render(group, next..<end) }
                 next = end
                 continue
             }
@@ -87,6 +102,10 @@ final class Player {
             c.concatenate(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5)))
             let x = f(7), y = f(8), r = f(9)
             let b = row[6] == 1 ? r : f(10)
+            if let image = layers[index] {
+                c.draw(image, in: CGRect(x: x, y: y, width: r, height: b))
+                continue
+            }
             let path: Path
             if let cached = (rebuildPaths && row[6] == 2 ? Self.path(handle, index) : paths[index]) { path = cached }
             else if r == 0 || b == 0 { continue }

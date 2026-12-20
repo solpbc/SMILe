@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 use super::*;
+mod layer;
 use roxmltree::Node as Xml;
 type Res<T> = Result<T, String>;
 fn err(n: Xml, msg: impl std::fmt::Display) -> String {
@@ -100,6 +101,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
     }
     let name = attr(n, "attributeName")?;
     let (slot, min, max) = match (name, kind) {
+        ("opacity", 0) => (7, 0., 1.),
         ("transform", 0) if transform => (0, -8192., 8192.),
         ("cx", 1 | 3) | ("x", 4) => (7, -8192., 8192.),
         ("cy", 1 | 3) | ("y", 4) => (8, -8192., 8192.),
@@ -394,13 +396,16 @@ impl Scene {
         if depth > 12 || self.nodes.len() >= 256 {
             return Err(err(n, "budget: reduce nesting or marks"));
         }
+        if layer::needed(n) {
+            return layer::compile(self, n, parent);
+        }
         let mut row = [0.; 24];
         row[..6].copy_from_slice(&ID);
         let mut pivot = None;
         let mut p = vec![];
         let coord = |k: &str| number(n, n.attribute(k).unwrap_or("0"), -8192., 8192.);
         let (kind, extra) = match n.tag_name().name() {
-            "g" => (0, ""),
+            "g" => (0, "opacity"),
             "use" => (0, "x y href width height"),
             "symbol" if in_defs(n) => (0, "viewBox preserveAspectRatio"),
             "circle" => {
@@ -556,7 +561,7 @@ impl Scene {
         }
         let mut instance = None;
         if kind == 0 {
-            row[7] = 1.;
+            row[7] = number(n, n.attribute("opacity").unwrap_or("1"), 0., 1.)?;
         }
         if n.has_tag_name("use") {
             let target = reference(n)?;
@@ -596,6 +601,7 @@ impl Scene {
             base: row,
             pivot,
             path: p,
+            pixels: vec![],
         });
         if let Some(target) = instance {
             self.visit(target, Some(i), depth + 1)?
@@ -675,6 +681,13 @@ pub fn compile(xml: &str) -> Res<Scene> {
         if n.has_tag_name("defs") {
             attrs(n, "")?;
             for c in n.descendants().skip(1).filter(Xml::is_element) {
+                if c.parent() == Some(n) && layer::resource(c) {
+                    layer::validate(c, view)?;
+                    continue;
+                }
+                if c.ancestors().skip(1).any(layer::resource) {
+                    continue;
+                }
                 if !matches!(
                     c.tag_name().name(),
                     "symbol"

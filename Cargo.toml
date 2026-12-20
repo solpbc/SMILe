@@ -11,6 +11,7 @@ name = "smile"
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+resvg = { version = "=0.48.1", default-features = false }
 roxmltree = "=0.21.1"
 svgtypes = "=0.16.1"
 

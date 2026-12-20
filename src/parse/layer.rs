@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 sol pbc
+//! Compile bounded, immutable paint into premultiplied sRGB. Never feed the
+//! original document to the renderer or allow a resolver to access a file.
+use super::*;
+use resvg::{tiny_skia, usvg};
+use std::fmt::Write;
+const EDGE: usize = 400;
+const LIMIT: usize = 4;
+const GEOMETRY: &str = "circle ellipse rect line polygon polyline path";
+fn one_of(s: &str, words: &str) -> bool {
+    words.split_whitespace().any(|v| v == s)
+}
+pub(super) fn resource(n: Xml) -> bool {
+    one_of(n.tag_name().name(), "linearGradient radialGradient pattern")
+}
+pub(super) fn needed(n: Xml) -> bool {
+    ["fill", "stroke"]
+        .iter()
+        .any(|k| n.attribute(*k).is_some_and(|v| v.starts_with("url(")))
+        || n.has_attribute("style")
+        || (n.has_attribute("opacity") && !n.has_tag_name("g"))
+}
+fn literal(n: Xml, s: &str) -> Res<()> {
+    if s.bytes().all(|v| {
+        v.is_ascii_alphanumeric() || b" #(),.%+-:;_".contains(&v) || v.is_ascii_whitespace()
+    }) {
+        Ok(())
+    } else {
+        Err(err(n, "unsupported paint syntax"))
+    }
+}
+fn copy_attrs(n: Xml, out: &mut String) {
+    for a in n.attributes() {
+        write!(out, " {}=\"{}\"", a.name(), a.value()).unwrap()
+    }
+}
+fn bounded(n: Xml, s: &str) -> Res<()> {
+    if let Some(p) = s.strip_suffix('%') {
+        number(n, p, 0., 100.)?;
+    } else {
+        number(n, s, 0., 1.)?;
+    }
+    Ok(())
+}
+fn definition(n: Xml, view: [f32; 4], out: &mut String) -> Res<()> {
+    let tag = n.tag_name().name();
+    attr(n, "id")?;
+    let children: Vec<_> = n.children().filter(Xml::is_element).collect();
+    if !(1..=32).contains(&children.len()) {
+        return Err(err(n, "expected 1..32 resource children"));
+    }
+    write!(out, "<{tag}").unwrap();
+    if tag == "pattern" {
+        attrs(n, "patternUnits width height x y")?;
+        if attr(n, "patternUnits")? != "userSpaceOnUse" {
+            return Err(err(n, "use userSpaceOnUse"));
+        }
+        for (key, side) in [("width", view[2]), ("height", view[3])] {
+            number(n, attr(n, key)?, side / EDGE as f32, side)?;
+        }
+        for key in ["x", "y"] {
+            number(n, n.attribute(key).unwrap_or("0"), -8192., 8192.)?;
+        }
+        copy_attrs(n, out);
+        out.push('>');
+        for c in children {
+            shape(c, false, out)?;
+        }
+    } else {
+        attrs(
+            n,
+            if tag == "linearGradient" {
+                "x1 x2 y1 y2 gradientUnits spreadMethod"
+            } else {
+                "cx cy r fx fy gradientUnits spreadMethod"
+            },
+        )?;
+        let units = n.attribute("gradientUnits").unwrap_or("objectBoundingBox");
+        if !one_of(units, "objectBoundingBox userSpaceOnUse")
+            || !one_of(
+                n.attribute("spreadMethod").unwrap_or("pad"),
+                "pad repeat reflect",
+            )
+        {
+            return Err(err(n, "invalid gradient units or spread"));
+        }
+        for a in n
+            .attributes()
+            .filter(|a| one_of(a.name(), "x1 y1 x2 y2 cx cy r fx fy"))
+        {
+            let num = number(n, a.value().trim_end_matches('%'), -8192., 8192.)?;
+            if a.name() == "r" && num <= 0. {
+                return Err(err(n, "positive gradient radius required"));
+            }
+        }
+        copy_attrs(n, out);
+        out.push('>');
+        for c in children {
+            if !c.has_tag_name("stop") || c.children().any(|a| a.is_element()) {
+                return Err(err(c, "expected empty stop"));
+            }
+            attrs(c, "offset stop-color stop-opacity")?;
+            bounded(c, attr(c, "offset")?)?;
+            if paint(c, attr(c, "stop-color")?)? < 0. {
+                return Err(err(c, "solid stops only"));
+            }
+            number(c, c.attribute("stop-opacity").unwrap_or("1"), 0., 1.)?;
+            out.push_str("<stop");
+            copy_attrs(c, out);
+            out.push_str("/>");
+        }
+    }
+    write!(out, "</{tag}>").unwrap();
+    Ok(())
+}
+pub(super) fn validate(n: Xml, view: [f32; 4]) -> Res<()> {
+    definition(n, view, &mut String::new())
+}
+fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
+    let tag = n.tag_name().name();
+    let specific = match tag {
+        "circle" => "cx cy r",
+        "ellipse" => "cx cy rx ry",
+        "rect" => "x y width height rx ry",
+        "line" => "x1 x2 y1 y2",
+        "polygon" | "polyline" => "points",
+        "path" => "d",
+        "g" if live => "",
+        _ => return Err(err(n, "use a static shape in a paint layer")),
+    };
+    attrs(
+        n,
+        &format!(
+            "{specific} fill stroke stroke-width opacity fill-opacity stroke-opacity fill-rule style"
+        ),
+    )?;
+    for key in match tag {
+        "circle" => "r",
+        "rect" => "width height",
+        "ellipse" => "rx ry",
+        "path" => "d",
+        "polygon" | "polyline" => "points",
+        _ => "",
+    }
+    .split_whitespace()
+    {
+        attr(n, key)?;
+    }
+    for a in n.attributes() {
+        let v = a.value();
+        literal(n, v)?;
+        match a.name() {
+            "id" => (),
+            "fill" | "stroke" => {
+                if live && v.starts_with("url(") {
+                    let id = v
+                        .strip_prefix("url(#")
+                        .and_then(|v| v.strip_suffix(')'))
+                        .ok_or_else(|| err(n, "local paint required"))?;
+                    if !n.document().descendants().any(|d| {
+                        resource(d)
+                            && d.attribute("id") == Some(id)
+                            && d.parent().is_some_and(|p| p.has_tag_name("defs"))
+                    }) {
+                        return Err(err(n, "missing paint definition"));
+                    }
+                } else {
+                    paint(n, v)?;
+                }
+            }
+            "style" if live && tag == "g" && v == "isolation:isolate" => (),
+            "style"
+                if n.parent()
+                    .is_some_and(|p| p.attribute("style") == Some("isolation:isolate"))
+                    && v.strip_prefix("mix-blend-mode:").is_some_and(|mode| {
+                        one_of(
+                            mode,
+                            "multiply screen overlay darken lighten difference exclusion",
+                        )
+                    }) => {}
+            "style" => return Err(err(n, "use mix-blend-mode inside an isolated group")),
+            "fill-rule" if one_of(v, "nonzero evenodd") => (),
+            "fill-rule" => return Err(err(n, "invalid fill rule")),
+            "d" => {
+                path(n, v)?;
+            }
+            "points" => {
+                let pts = numbers(n, v)?;
+                if pts.len() < 4 || pts.len() % 2 != 0 || pts.len() > 2048 {
+                    return Err(err(n, "invalid points"));
+                }
+            }
+            "opacity" | "fill-opacity" | "stroke-opacity" => {
+                number(n, v, 0., 1.)?;
+            }
+            "stroke-width" => {
+                number(n, v, 0., 256.)?;
+            }
+            k => {
+                number(
+                    n,
+                    v,
+                    if one_of(k, "r rx ry width height") {
+                        0.
+                    } else {
+                        -8192.
+                    },
+                    8192.,
+                )?;
+            }
+        }
+    }
+    write!(out, "<{tag}").unwrap();
+    copy_attrs(n, out);
+    out.push('>');
+    for c in n.children().filter(Xml::is_element) {
+        if tag != "g" || !one_of(c.tag_name().name(), GEOMETRY) {
+            return Err(err(c, "put animation on a parent outside the paint layer"));
+        }
+        shape(c, true, out)?;
+    }
+    write!(out, "</{tag}>").unwrap();
+    Ok(())
+}
+pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<()> {
+    if in_defs(n) || scene.nodes.iter().filter(|a| !a.pixels.is_empty()).count() >= LIMIT {
+        return Err(err(n, "use up to four paint layers outside defs"));
+    }
+    if n.descendants().filter(Xml::is_element).count() > 64 {
+        return Err(err(n, "over 64 layer elements"));
+    }
+    let [x, y, w, h] = scene.view;
+    let mut xml = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{EDGE}\" height=\"{EDGE}\" preserveAspectRatio=\"none\" viewBox=\"{x} {y} {w} {h}\"><defs>"
+    );
+    for d in n
+        .document()
+        .root_element()
+        .children()
+        .filter(|c| c.has_tag_name("defs"))
+        .flat_map(|c| c.children())
+        .filter(|c| resource(*c))
+    {
+        definition(d, scene.view, &mut xml)?;
+    }
+    xml.push_str("</defs>");
+    if let Some(i) = parent {
+        let r = scene.nodes[i].base;
+        let ink = |v: f32| {
+            if v < 0. {
+                "none".into()
+            } else {
+                format!("#{:06x}", v as u32)
+            }
+        };
+        if r[16..18] != [0., 0.] || r[19] != 0. || r[22] != 4. {
+            return Err(err(n, "unsupported inherited stroke style on layer"));
+        }
+        write!(xml,"<g fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-opacity=\"{}\" stroke-width=\"{}\" fill-rule=\"{}\">",ink(r[11]),r[12],ink(r[13]),r[14],r[15],if r[18]==1.{"evenodd"}else{"nonzero"}).unwrap();
+    }
+    shape(n, true, &mut xml)?;
+    if parent.is_some() {
+        xml.push_str("</g>")
+    }
+    xml.push_str("</svg>");
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(&xml, &options).map_err(|e| err(n, e))?;
+    let mut map = tiny_skia::Pixmap::new(EDGE as u32, EDGE as u32)
+        .ok_or_else(|| err(n, "layer allocation failed"))?;
+    resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+    if map.pixels().iter().all(|p| p.alpha() == 0) {
+        return Err(err(n, "empty layer, check paint and viewBox"));
+    }
+    let mut base = [0.; 24];
+    base[..6].copy_from_slice(&ID);
+    base[6] = 5.;
+    base[7..11].copy_from_slice(&scene.view);
+    base[16] = EDGE as f32;
+    base[17] = EDGE as f32;
+    scene.nodes.push(Node {
+        id: String::new(),
+        base,
+        parent,
+        path: vec![],
+        pivot: None,
+        pixels: map.take(),
+    });
+    Ok(())
+}

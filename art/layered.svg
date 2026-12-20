@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <linearGradient id="sun" x2="80%" y2="100%">
+  <stop offset="0" stop-color="#ffee64"/>
+  <stop offset="0.55" stop-color="#ff6587"/>
+  <stop offset="1" stop-color="#793dff"/>
+  </linearGradient>
+  </defs>
+  <rect x="18" y="35" width="82" height="130" fill="#fff1bc"/>
+  <rect x="100" y="35" width="82" height="130" fill="#253a58"/>
+  <g opacity="0.82">
+  <animateTransform attributeName="transform" type="rotate" values="0 100 100;90 100 100" dur="1s"/>
+  <rect x="46" y="73" width="108" height="54" rx="20" fill="url(#sun)"/>
+  <circle cx="68" cy="100" r="12" fill="#eeffff"/>
+  </g>
+</svg>

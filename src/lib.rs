@@ -30,6 +30,7 @@ struct Node {
     base: Row,
     pivot: Option<Value>,
     path: Vec<f32>,
+    pixels: Vec<u8>,
 }
 #[derive(PartialEq)]
 enum Mode {
@@ -233,6 +234,12 @@ impl Scene {
     pub fn path(&self, index: usize) -> Option<&[f32]> {
         self.nodes.get(index).map(|n| n.path.as_slice())
     }
+    pub fn pixels(&self, index: usize) -> Option<&[u8]> {
+        self.nodes
+            .get(index)
+            .map(|n| n.pixels.as_slice())
+            .filter(|p| !p.is_empty())
+    }
     pub fn cost(&self) -> (usize, usize, usize) {
         (
             self.nodes.len(),
@@ -276,8 +283,16 @@ impl Player {
         let n = &self.scene.nodes[i];
         let slot = match e.change {
             Change::Rotate(a) if n.pivot.is_some() && a.abs() <= 36000. => 0,
-            Change::FillOpacity(v) if n.base[6] != 0. && (0.0..=1.).contains(&v) => 12,
-            Change::StrokeOpacity(v) if n.base[6] != 0. && (0.0..=1.).contains(&v) => 14,
+            Change::FillOpacity(v)
+                if (1.0..=4.).contains(&n.base[6]) && (0.0..=1.).contains(&v) =>
+            {
+                12
+            }
+            Change::StrokeOpacity(v)
+                if (1.0..=4.).contains(&n.base[6]) && (0.0..=1.).contains(&v) =>
+            {
+                14
+            }
             _ => return Err("incompatible base property or value out of range"),
         };
         if self

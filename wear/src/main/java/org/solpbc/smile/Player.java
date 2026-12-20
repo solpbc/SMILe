@@ -12,6 +12,10 @@ public final class Player implements AutoCloseable {
     private static native void release(long handle);
     private static native void reset(long handle);
     private static native int queue(long handle, long at, String id, int kind, float value);
+    private static native ByteBuffer pixels(long handle,int index);
+    private final Bitmap[] layers;
+    private final RectF bounds=new RectF();
+    private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
     private static native ByteBuffer span(long handle, int index);
     private static native long sample(long handle, long ms, float width, float height);
 
@@ -35,9 +39,14 @@ public final class Player implements AutoCloseable {
         if (!reason.isEmpty()) { close(); throw new IllegalArgumentException(reason); }
         rows = buffer(-1);
         paths = new Path[rows.capacity()/24];
+        layers=new Bitmap[paths.length];
         dashes=new DashPathEffect[paths.length];
         phases=new float[paths.length];
         for (int i=0; i<paths.length; ++i) {
+            if (rows.get(i*24+6)==5) {
+                layers[i]=Bitmap.createBitmap((int)rows.get(i*24+16),(int)rows.get(i*24+17),Bitmap.Config.ARGB_8888);
+                layers[i].copyPixelsFromBuffer(pixels(handle,i));
+            }
             if (rows.get(i*24+6)==2) {
                 paths[i]=path(buffer(i));
                 if (rows.get(i*24+18)==1) paths[i].setFillType(Path.FillType.EVEN_ODD);
@@ -95,7 +104,8 @@ public final class Player implements AutoCloseable {
             matrix.setValues(m);
             if (kind==0) {
                 int limit=(int)rows.get(j+23);
-                c.save();
+                if (x<1) c.saveLayerAlpha(null,Math.round(x*255));
+                else c.save();
                 if (r>0) {
                     clip.rewind();
                     clip.addRect(0,0,r,b,Path.Direction.CW);
@@ -109,6 +119,12 @@ public final class Player implements AutoCloseable {
             }
             c.save();
             c.concat(matrix);
+            if (kind==5) {
+                bounds.set(x,y,x+r,y+b);
+                c.drawBitmap(layers[i],null,bounds,filter);
+                c.restore();
+                continue;
+            }
             for (int a=11;a<=13;a+=2) {
                 int color=(int)rows.get(j+a);
                 if (color<0 || rows.get(j+a+1)==0 || (a==13 && rows.get(j+15)==0)) continue;
