@@ -297,3 +297,20 @@ fn static_paint_is_shared_and_bounded() {
         assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
     }
 }
+
+#[test]
+fn reject_unsafe_effects() {
+    for bad in [
+        "<defs><mask id='m'><circle r='3' mask='url(#m)'/></mask></defs>",
+        "<defs><filter id='f'><feImage href='file:///tmp/a'/></filter></defs>",
+        "<defs><filter id='f'><feGaussianBlur stdDeviation='999'/></filter></defs>",
+        "<defs><filter id='f'><feColorMatrix values='1 0 0'/></filter></defs>",
+        "<defs><clipPath id='x'><circle r='3'/></clipPath></defs><circle r='2' mask='url(#x)'/>",
+        "<circle r='2' clip-path='url(https://example.org)'/>",
+    ] {
+        assert!(
+            Scene::parse(&xml(&format!("{bad}<circle r='1'/>"))).is_err(),
+            "{bad}"
+        )
+    }
+}

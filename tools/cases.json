@@ -99,5 +99,29 @@
       0,
       600
     ]
+  },
+  "effects": {
+    "clip": [
+      0
+    ],
+    "mask": [
+      0
+    ],
+    "mask-alpha": [
+      0
+    ],
+    "blur": [
+      0
+    ],
+    "offset": [
+      0
+    ],
+    "matrixcolor": [
+      0
+    ],
+    "eclipse": [
+      0,
+      710
+    ]
   }
 }

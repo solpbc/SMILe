@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <mask id="m" mask-type="alpha">
+  <circle cx="100" cy="100" r="52" fill="#000000" fill-opacity="0.6"/>
+  </mask>
+  </defs>
+  <rect x="18" y="35" width="82" height="130" fill="#fff1bc"/>
+  <rect x="100" y="35" width="82" height="130" fill="#253a58"/>
+  <rect x="36" y="40" width="128" height="120" fill="#ed5033" mask="url(#m)"/>
+</svg>

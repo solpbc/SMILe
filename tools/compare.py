@@ -2,6 +2,7 @@
 # Copyright (c) 2026 sol pbc
 """Compare fixed native crops with paused browser SMIL."""
 import json
+from io import BytesIO
 from cases import select, receipt, trace, groups
 from pathlib import Path
 import sys
@@ -56,6 +57,13 @@ def check(browser, scene, times):
             assert abs(radius-[1,8,4,12][y])<0.01, (ms,radius)
         ref=dest/f"{scene}-{ms}-browser.png"
         page.screenshot(path=str(ref))
+        if scene in ("mask", "clip", "mask-alpha","matrixcolor","blend","blur","offset"):
+            page.evaluate("""() => {
+              for(const attr of ['mask','clip-path','filter','style'])
+                document.querySelectorAll('svg ['+attr+']').forEach(n=>n.removeAttribute(attr))
+            }""")
+            missing=Image.open(BytesIO(page.screenshot())).convert("RGB")
+            assert not accepted(*errors(scene,missing,Image.open(ref).convert("RGB"))), (scene,"missing effect escaped")
         page.close()
         original=Image.open(ref).convert("RGB")
         sheet.paste(original,(0,y*360))

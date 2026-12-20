@@ -12,10 +12,13 @@ fn one_of(s: &str, words: &str) -> bool {
     words.split_whitespace().any(|v| v == s)
 }
 pub(super) fn resource(n: Xml) -> bool {
-    one_of(n.tag_name().name(), "linearGradient radialGradient pattern")
+    one_of(
+        n.tag_name().name(),
+        "linearGradient radialGradient pattern clipPath mask filter",
+    )
 }
 pub(super) fn needed(n: Xml) -> bool {
-    ["fill", "stroke"]
+    ["fill", "stroke", "clip-path", "mask", "filter"]
         .iter()
         .any(|k| n.attribute(*k).is_some_and(|v| v.starts_with("url(")))
         || n.has_attribute("style")
@@ -51,7 +54,65 @@ fn definition(n: Xml, view: [f32; 4], out: &mut String) -> Res<()> {
         return Err(err(n, "expected 1..32 resource children"));
     }
     write!(out, "<{tag}").unwrap();
-    if tag == "pattern" {
+    if tag == "filter" {
+        attrs(n, "color-interpolation-filters")?;
+        if children.len() > 4
+            || !one_of(
+                n.attribute("color-interpolation-filters")
+                    .unwrap_or("linearRGB"),
+                "linearRGB sRGB",
+            )
+        {
+            return Err(err(n, "filter needs 1..4 primitives and sRGB or linearRGB"));
+        }
+        copy_attrs(n, out);
+        out.push('>');
+        for c in children {
+            if c.children().any(|v| v.is_element()) {
+                return Err(err(c, "expected empty primitive"));
+            }
+            let name = c.tag_name().name();
+            match name {
+                "feGaussianBlur" => {
+                    attrs(c, "stdDeviation")?;
+                    number(c, attr(c, "stdDeviation")?, 0., view[2].min(view[3]) * 0.05)?;
+                }
+                "feOffset" => {
+                    attrs(c, "dx dy")?;
+                    for k in ["dx", "dy"] {
+                        number(c, c.attribute(k).unwrap_or("0"), -8192., 8192.)?;
+                    }
+                }
+                "feColorMatrix" => {
+                    attrs(c, "type values")?;
+                    let v = numbers(c, attr(c, "values")?)?;
+                    if c.attribute("type").unwrap_or("matrix") != "matrix"
+                        || v.len() != 20
+                        || v.iter().any(|x| x.abs() > 8.)
+                    {
+                        return Err(err(c, "expected 20 matrix coefficients in -8..8"));
+                    }
+                }
+                _ => return Err(err(c, "unsupported filter primitive")),
+            }
+            write!(out, "<{name}").unwrap();
+            copy_attrs(c, out);
+            out.push_str("/>");
+        }
+    } else if tag == "clipPath" || tag == "mask" {
+        attrs(n, if tag == "mask" { "mask-type" } else { "" })?;
+        if !one_of(
+            n.attribute("mask-type").unwrap_or("luminance"),
+            "luminance alpha",
+        ) {
+            return Err(err(n, "unknown mask type"));
+        }
+        copy_attrs(n, out);
+        out.push('>');
+        for c in children {
+            shape(c, false, out)?;
+        }
+    } else if tag == "pattern" {
         attrs(n, "patternUnits width height x y")?;
         if attr(n, "patternUnits")? != "userSpaceOnUse" {
             return Err(err(n, "use userSpaceOnUse"));
@@ -132,7 +193,7 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
     attrs(
         n,
         &format!(
-            "{specific} fill stroke stroke-width opacity fill-opacity stroke-opacity fill-rule style"
+            "{specific} fill stroke stroke-width opacity fill-opacity stroke-opacity fill-rule style clip-path mask filter"
         ),
     )?;
     for key in match tag {
@@ -152,14 +213,27 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
         literal(n, v)?;
         match a.name() {
             "id" => (),
-            "fill" | "stroke" => {
-                if live && v.starts_with("url(") {
+            key @ ("fill" | "stroke" | "filter" | "clip-path" | "mask") => {
+                let paint_key = matches!(key, "fill" | "stroke");
+                let mask_child = n.parent().is_some_and(|p| p.has_tag_name("mask"));
+                if !live && !paint_key {
+                    return Err(err(n, "nested effect"));
+                }
+                if !paint_key || ((live || mask_child) && v.starts_with("url(")) {
+                    let expected = match key {
+                        "clip-path" => "clipPath",
+                        "mask" => "mask",
+                        "filter" => "filter",
+                        _ if mask_child => "linearGradient radialGradient",
+                        _ => "linearGradient radialGradient pattern",
+                    };
+
                     let id = v
                         .strip_prefix("url(#")
                         .and_then(|v| v.strip_suffix(')'))
                         .ok_or_else(|| err(n, "local paint required"))?;
                     if !n.document().descendants().any(|d| {
-                        resource(d)
+                        one_of(d.tag_name().name(), expected)
                             && d.attribute("id") == Some(id)
                             && d.parent().is_some_and(|p| p.has_tag_name("defs"))
                     }) {
@@ -229,6 +303,15 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
     }
     if n.descendants().filter(Xml::is_element).count() > 64 {
         return Err(err(n, "over 64 layer elements"));
+    }
+    if n.descendants()
+        .filter(|v| {
+            v.has_attribute("filter") || v.has_attribute("mask") || v.has_attribute("clip-path")
+        })
+        .count()
+        > 4
+    {
+        return Err(err(n, "at most four affected marks per layer"));
     }
     let [x, y, w, h] = scene.view;
     let mut xml = format!(

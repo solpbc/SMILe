@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <linearGradient id="sun" x2="80%" y2="100%">
+  <stop offset="0" stop-color="#ffee64"/>
+  <stop offset="0.55" stop-color="#ff6587"/>
+  <stop offset="1" stop-color="#793dff"/>
+  </linearGradient>
+  <mask id="m">
+  <circle cx="100" cy="100" r="64" fill="#ffffff"/>
+  <circle cx="127" cy="77" r="53" fill="#000000"/>
+  </mask>
+  <filter id="f">
+  <feGaussianBlur stdDeviation="4"/>
+  <feOffset dy="4"/>
+  </filter>
+  </defs>
+  <rect x="18" y="35" width="82" height="130" fill="#fff1bc"/>
+  <rect x="100" y="35" width="82" height="130" fill="#253a58"/>
+  <g>
+  <animateTransform attributeName="transform" type="rotate" values="0 100 100;110 100 100" dur="1s"/>
+  <circle cx="100" cy="100" r="68" fill="url(#sun)" mask="url(#m)" filter="url(#f)"/>
+  </g>
+</svg>

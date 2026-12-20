@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <filter id="f" color-interpolation-filters="sRGB">
+  <feGaussianBlur stdDeviation="7"/>
+  </filter>
+  </defs>
+  <rect x="18" y="35" width="82" height="130" fill="#fff1bc"/>
+  <rect x="100" y="35" width="82" height="130" fill="#253a58"/>
+  <circle cx="100" cy="100" r="63" fill="#ff9944" filter="url(#f)"/>
+</svg>
