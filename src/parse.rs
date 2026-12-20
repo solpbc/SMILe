@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 use super::*;
+mod content;
 mod layer;
 use roxmltree::Node as Xml;
 type Res<T> = Result<T, String>;
@@ -54,7 +55,12 @@ fn paint(n: Xml, s: &str) -> Res<f32> {
     {
         return Ok(u32::from_str_radix(rgb, 16).unwrap() as f32);
     }
-    Err(err(n, "use #rrggbb or none"))
+    if let Ok(c) = s.parse::<svgtypes::Color>()
+        && c.alpha == 255
+    {
+        return Ok(f32::from(c.red) * 65536. + f32::from(c.green) * 256. + f32::from(c.blue));
+    }
+    Err(err(n, "use solid RGB or none"))
 }
 fn clock(n: Xml, s: &str) -> Res<i64> {
     let fail = || err(n, "use seconds or ms with whole millisecond precision");
@@ -539,6 +545,9 @@ impl Scene {
         if depth > 12 || self.nodes.len() >= 256 {
             return Err(err(n, "budget: reduce nesting or marks"));
         }
+        if matches!(n.tag_name().name(), "text" | "image") {
+            return content::compile(self, n, parent);
+        }
         if layer::needed(n) {
             return layer::compile(self, n, parent);
         }
@@ -745,6 +754,7 @@ impl Scene {
             pivot,
             path: p,
             pixels: vec![],
+            text: String::new(),
         });
         if let Some(target) = instance {
             self.visit(target, Some(i), depth + 1)?
@@ -789,9 +799,20 @@ pub fn compile(xml: &str) -> Res<Scene> {
         },
     )
     .map_err(|e| e.to_string())?;
+    let expanded = content::inline(&doc)?;
+    let styled = expanded
+        .as_deref()
+        .map(roxmltree::Document::parse)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let doc = styled.as_ref().unwrap_or(&doc);
     let mut ids = std::collections::HashSet::new();
     for n in doc.descendants() {
-        if n.is_pi() || (n.is_text() && !n.text().unwrap().trim().is_empty()) {
+        if n.is_pi()
+            || (n.is_text()
+                && !n.parent().is_some_and(|p| p.has_tag_name("text"))
+                && !n.text().unwrap().trim().is_empty())
+        {
             return Err(err(n, "remove text and processing instructions"));
         }
         if !n.is_element() {

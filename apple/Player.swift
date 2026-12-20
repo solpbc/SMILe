@@ -7,6 +7,7 @@ final class Player {
     struct Failure: Error { let reason: String }
     private let handle: OpaquePointer
     var rebuildPaths = false
+    private let labels: [Text?]
     private let layers: [Image?]
     private let paths: [Path?]
 
@@ -22,6 +23,15 @@ final class Player {
         handle = h
         var count: UInt32 = 0
         let rows = smile_span(h, -1, &count)!
+        labels = (0..<Int(count)/24).map { index -> Text? in
+            var size: UInt32 = 0
+            guard let data = smile_text(h, UInt32(index), &size) else { return nil }
+            let row = rows.advanced(by: index*24)
+            let label = String(decoding: UnsafeBufferPointer(start: data, count: Int(size)), as: UTF8.self)
+            let design: Font.Design = [.serif, .default, .monospaced][Int(row[16])]
+            let font = Font.system(size: CGFloat(row[9]), weight: row[17] == 1 ? .bold : .regular, design: design)
+            return Text(verbatim: label).font(row[18] == 1 ? font.italic() : font)
+        }
         layers = (0..<Int(count)/24).map { index -> Image? in
             var size: UInt32 = 0
             guard let p = smile_pixels(h, UInt32(index), &size) else { return nil }
@@ -102,6 +112,16 @@ final class Player {
             c.concatenate(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5)))
             let x = f(7), y = f(8), r = f(9)
             let b = row[6] == 1 ? r : f(10)
+            if let label = labels[index] {
+                if row[11] >= 0 {
+                    var run = c.resolve(label)
+                    run.shading = ink(11)
+                    let box = CGSize(width: 65536, height: 1024)
+                    let dx = run.measure(in: box).width * b / 2
+                    c.draw(run, at: CGPoint(x: x-dx, y: y-run.firstBaseline(in: box)), anchor: .topLeading)
+                }
+                continue
+            }
             if let image = layers[index] {
                 c.draw(image, in: CGRect(x: x, y: y, width: r, height: b))
                 continue

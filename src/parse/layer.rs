@@ -374,6 +374,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         path: vec![],
         pivot: None,
         pixels: map.take(),
+        text: String::new(),
     });
     Ok(())
 }

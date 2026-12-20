@@ -104,7 +104,23 @@ def check(browser, scene, times):
             mean,local=errors(scene,crop,original)
             print(scene,ms,side,round(mean,3),round(local,3),"load/draw95 ms",round(stats["load"][0]/1e6,3),round(p95,3))
             assert not accepted(*errors(scene,Image.new("RGB",crop.size),original)), "blank control passed"
-            assert accepted(mean, local),(path,mean,local)
+            if scene in groups["fonts"]:
+                def glyph(im):
+                    pixels = np.asarray(im).astype(float)
+                    ink = pixels.max(axis=2)
+                    y,x = np.where(ink>64)
+                    return np.array([x.min(),y.min(),x.max(),y.max()]),ink.sum()
+                left,mass=glyph(crop)
+                right,refmass=glyph(original)
+                print("font",left,right,round(mass/refmass,3))
+                assert mean<8 and 0.72<mass/refmass<1.4
+                assert all(abs(left-right)<=np.array([15,6,15,6]))
+                def ink_color(image):
+                    rgb=np.asarray(image,dtype=float)
+                    return np.median(rgb[rgb.max(axis=2)>225],axis=0)
+                assert max(abs(ink_color(crop)-ink_color(original)))<12
+            else:
+                assert accepted(mean, local),(path,mean,local)
             if scene=="gauge" and ms==1090:
                 stale=sheet.crop((col*360,360,(col+1)*360,720))
                 assert not accepted(*errors(scene,stale,original)), "stale child escaped"

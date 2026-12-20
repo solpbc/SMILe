@@ -441,3 +441,28 @@ fn rejected_geometry_batch_and_retry() {
     assert_eq!(p.rows()[0][7], 55.);
     assert_eq!(p.rows()[0][9], 35.);
 }
+
+#[test]
+fn embedded_content_and_bad_neighbors() {
+    let scene = Scene::parse(include_str!("../art/mono.svg")).unwrap();
+    assert_eq!(scene.text(0), Some("8:42"));
+    let p = scene.player();
+    assert_eq!(p.rows()[0][9], 38.);
+    assert_eq!(p.rows()[0][10], 2.);
+    assert_eq!(p.rows()[0][16], 2.);
+    let scene = Scene::parse(include_str!("../art/image-fit.svg")).unwrap();
+    assert_eq!(scene.pixels(0).unwrap().len(), 24 * 16 * 4);
+    for bad in [
+        "<text> </text>",
+        "<text font-family='url(x)'>A</text>",
+        "<text style='font-size:99px;display:none'>A</text>",
+        "<text style='fill:red;onload:bad'>A</text>",
+        "<text><tspan>X</tspan></text>",
+        "<image width='32' height='32' href='data:image/png;base64,AAAA'/>",
+        "<image width='32' height='32' href='file:///not-opened'/>",
+        "<image width='32' height='32' href='https://example.com/a'/>",
+        "<image width='32' height='32' href='data:image/svg+xml;base64,AAAA'/>",
+    ] {
+        assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
+    }
+}

@@ -10,6 +10,8 @@ const char *smile_error(const Smile *);
 void smile_close(Smile *);
 void smile_reset(Smile *);
 const float *smile_span(const Smile *, int32_t index, uint32_t *size);
+// Borrowed UTF-8, size in bytes.
+const uint8_t *smile_text(const Smile *, uint32_t index, uint32_t *size);
 // Premultiplied sRGB RGBA for a layer. Size in bytes.
 const uint8_t *smile_pixels(const Smile *, uint32_t index, uint32_t *size);
 enum SmileProperty {

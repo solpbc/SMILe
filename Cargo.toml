@@ -11,6 +11,7 @@ name = "smile"
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+data-url = "=0.3.2"
 kurbo = "=0.13.1"
 resvg = { version = "=0.48.1", default-features = false }
 roxmltree = "=0.21.1"

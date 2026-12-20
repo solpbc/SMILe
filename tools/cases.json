@@ -257,5 +257,30 @@
     "host-end": [
       850
     ]
+  },
+  "content": {
+    "image": [
+      0
+    ],
+    "image-fit": [
+      0
+    ],
+    "inline": [
+      0
+    ]
+  },
+  "fonts": {
+    "text": [
+      0
+    ],
+    "serif": [
+      0
+    ],
+    "mono": [
+      0
+    ],
+    "bold": [
+      0
+    ]
   }
 }

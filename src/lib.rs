@@ -31,6 +31,7 @@ struct Node {
     pivot: Option<Value>,
     path: Vec<f32>,
     pixels: Vec<u8>,
+    text: String,
 }
 #[derive(PartialEq)]
 enum Mode {
@@ -266,6 +267,12 @@ impl Scene {
     pub fn path(&self, index: usize) -> Option<&[f32]> {
         self.nodes.get(index).map(|n| n.path.as_slice())
     }
+    pub fn text(&self, index: usize) -> Option<&str> {
+        self.nodes
+            .get(index)
+            .map(|n| n.text.as_str())
+            .filter(|v| !v.is_empty())
+    }
     pub fn pixels(&self, index: usize) -> Option<&[u8]> {
         self.nodes
             .get(index)
@@ -329,11 +336,11 @@ impl Player {
             Change::Radius(v) if kind == 1 && (0.0..=8192.).contains(&v) => 9,
             Change::Width(v) if kind == 4 && (0.0..=8192.).contains(&v) => 9,
             Change::Height(v) if kind == 4 && (0.0..=8192.).contains(&v) => 10,
-            Change::Fill(v) if mark && v <= 0xffffff => 11,
+            Change::Fill(v) if (mark || kind == 6) && v <= 0xffffff => 11,
             Change::Stroke(v) if mark && v <= 0xffffff => 13,
             Change::StrokeWidth(v) if mark && (0.0..=256.).contains(&v) => 15,
             Change::Rotate(a) if n.pivot.is_some() && a.abs() <= 36000. => 0,
-            Change::FillOpacity(v) if mark && (0.0..=1.).contains(&v) => 12,
+            Change::FillOpacity(v) if (mark || kind == 6) && (0.0..=1.).contains(&v) => 12,
             Change::StrokeOpacity(v) if mark && (0.0..=1.).contains(&v) => 14,
             _ => return Err("incompatible base property or value out of range"),
         };

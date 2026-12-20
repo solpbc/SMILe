@@ -13,6 +13,9 @@ public final class Player implements AutoCloseable {
     private static native void reset(long handle);
     private static native int queue(long handle, long at, String id, int kind, float value);
     private static native ByteBuffer pixels(long handle,int index);
+    private static native ByteBuffer text(long handle,int index);
+    private final String[] labels;
+    private final Paint[] fonts;
     private final Bitmap[] layers;
     private final RectF bounds=new RectF();
     private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -39,10 +42,20 @@ public final class Player implements AutoCloseable {
         if (!reason.isEmpty()) { close(); throw new IllegalArgumentException(reason); }
         rows = buffer(-1);
         paths = new Path[rows.capacity()/24];
+        labels=new String[paths.length];
+        fonts=new Paint[paths.length];
         layers=new Bitmap[paths.length];
         dashes=new DashPathEffect[paths.length];
         phases=new float[paths.length];
         for (int i=0; i<paths.length; ++i) {
+            if (rows.get(i*24+6)==6) {
+                labels[i]=java.nio.charset.StandardCharsets.UTF_8.decode(text(handle,i)).toString();
+                Paint font=fonts[i]=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+                font.setTextSize(rows.get(i*24+9));
+                font.setTextAlign(new Paint.Align[]{Paint.Align.LEFT, Paint.Align.CENTER, Paint.Align.RIGHT}[(int)rows.get(i*24+10)]);
+                String family=new String[]{"serif","sans-serif","monospace"}[(int)rows.get(i*24+16)];
+                font.setTypeface(Typeface.create(family,(int)rows.get(i*24+17)+2*(int)rows.get(i*24+18)));
+            }
             if (rows.get(i*24+6)==5) {
                 layers[i]=Bitmap.createBitmap((int)rows.get(i*24+16),(int)rows.get(i*24+17),Bitmap.Config.ARGB_8888);
                 layers[i].copyPixelsFromBuffer(pixels(handle,i));
@@ -98,7 +111,7 @@ public final class Player implements AutoCloseable {
             }
             float x=rows.get(j+7), y=rows.get(j+8), r=rows.get(j+9);
             float b=rows.get(j+10);
-            if (kind!=0 && kind!=2 && (r==0 || (kind!=1 && b==0))) continue;
+            if (kind!=6 && kind!=0 && kind!=2 && (r==0 || (kind!=1 && b==0))) continue;
             m[0]=rows.get(j); m[3]=rows.get(j+1);
             m[1]=rows.get(j+2); m[4]=rows.get(j+3);
             m[2]=rows.get(j+4); m[5]=rows.get(j+5);
@@ -120,6 +133,14 @@ public final class Player implements AutoCloseable {
             }
             c.save();
             c.concat(matrix);
+            if (kind==6) {
+                if (rows.get(j+11)>=0) {
+                    fonts[i].setColor((int)rows.get(j+11) | Math.round(rows.get(j+12)*255)<<24);
+                    c.drawText(labels[i],x,y,fonts[i]);
+                }
+                c.restore();
+                continue;
+            }
             if (kind==5) {
                 bounds.set(x,y,x+r,y+b);
                 c.drawBitmap(layers[i],null,bounds,filter);
