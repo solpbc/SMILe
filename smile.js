@@ -84,13 +84,28 @@ function bitmap(pixels, w, h) {
   c.putImageData(image, 0, 0);
   return c.canvas;
 }
-function ink(c, r, k) {
+function ink(c, r, k, rows) {
   const rgb = r[k];
   c.globalCompositeOperation = rgb === -2 ? "destination-out" : "source-over";
   c.globalAlpha = r[k + 1];
+  if (rgb <= -3) {
+    const first = -3 - rgb, g = rows[first], box = g[17], rect = r[6] === 4;
+    const rx = r[9], ry = r[6] === 1 ? rx : r[10];
+    const x = box ? r[7] - (rect ? 0 : rx) : 0, y = box ? r[8] - (rect ? 0 : ry) : 0;
+    const w = box ? rx * (rect ? 1 : 2) : 1, h = box ? ry * (rect ? 1 : 2) : 1;
+    const a = x + g[7] * w, b = y + g[8] * h;
+    const gradient = g[16]
+      ? c.createRadialGradient(a, b, 0, a, b, g[9] * w)
+      : c.createLinearGradient(a, b, x + g[9] * w, y + g[10] * h);
+    for (let i = first + 1; i < g[23]; i++) {
+      const stop = rows[i], color = stop[11];
+      gradient.addColorStop(stop[7], `rgba(${color >> 16},${color >> 8 & 255},${color & 255},${stop[12]})`);
+    }
+    return gradient;
+  }
   return "#" + Math.max(rgb, 0).toString(16).padStart(6, "0");
 }
-function mark(c, r, item) {
+function mark(c, r, item, rows) {
   const kind = r[6],
     x = r[7],
     y = r[8],
@@ -102,7 +117,7 @@ function mark(c, r, item) {
   }
   if (kind === 6) {
     if (r[11] < 0) return;
-    c.fillStyle = ink(c, r, 11);
+    c.fillStyle = ink(c, r, 11, rows);
     c.font =
       (r[18] ? "italic " : "") +
       (r[17] ? "bold " : "") +
@@ -122,11 +137,11 @@ function mark(c, r, item) {
     else item.ellipse(x, y, w, kind === 1 ? w : h, 0, 0, Math.PI * 2);
   }
   if (r[11] !== -1 && r[12] > 0) {
-    c.fillStyle = ink(c, r, 11);
+    c.fillStyle = ink(c, r, 11, rows);
     c.fill(item, r[18] ? "evenodd" : "nonzero");
   }
   if (r[13] !== -1 && r[14] > 0 && r[15] > 0) {
-    c.strokeStyle = ink(c, r, 13);
+    c.strokeStyle = ink(c, r, 13, rows);
     c.lineWidth = r[15];
     c.lineCap = ["butt", "round", "square"][r[16]];
     c.lineJoin = ["miter", "round", "bevel"][r[17]];
@@ -143,6 +158,7 @@ class Player {
   #size;
   #cache = [];
   #pool = [];
+  #labels = new Map();
   constructor(module, xml, { mode = "strict", color = 0 } = {}) {
     if (!["strict", "loose"].includes(mode)) fail("choose strict or loose.");
     if (!Number.isInteger(color) || color < 0 || color > 0xffffff) fail("expected RGB color");
@@ -161,7 +177,10 @@ class Player {
       this.#rows().forEach((r, i) => {
         if (r[6] === 2 && !r[23]) this.#cache[i] = pathFrom(this.#view("span", i));
         if (r[6] === 5) this.#cache[i] = bitmap(this.#view("pixels", i), r[16], r[17]);
-        if (r[6] === 6) this.#cache[i] = decode.decode(this.#view("text", i));
+        if (r[6] === 6) {
+          this.#cache[i] = decode.decode(this.#view("text", i));
+          this.#labels.set(i, this.#cache[i]);
+        }
       });
     } catch (e) {
       this.close();
@@ -194,12 +213,26 @@ class Player {
   reset() {
     this.#live();
     this.#m.smile_reset(this.#h);
+    for (const [i, text] of this.#labels) this.#cache[i] = text;
+  }
+  setText(id, text) {
+    this.#live();
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,63}$/.test(id) ||
+        typeof text !== "string" || text.length > 256 || /[\uD800-\uDFFF]/u.test(text))
+      fail("invalid label");
+    const name = encode.encode(id + "\0"), value = encode.encode(text);
+    const p = this.#write(name);
+    new Uint8Array(this.#m.memory.buffer, p + name.length, value.length).set(value);
+    const i = this.#m.smile_set_text(this.#h, p, p + name.length, value.length);
+    if (i < 0) this.#check();
+    this.#cache[i] = text;
   }
   close() {
     if (this.#h) this.#m.smile_close(this.#h);
     this.#h = 0;
     this.#m = null;
     this.#cache = [];
+    this.#labels.clear();
     this.#pool = [];
   }
   snapshot() {
@@ -249,12 +282,16 @@ class Player {
         const index = i++,
           r = rows[index],
           kind = r[6];
+        if (kind === 11 || (kind === 0 && !r[7])) {
+          i = r[23];
+          continue;
+        }
         ctx.save();
         ctx.setTransform(r[0], r[1], r[2], r[3], r[4] + x, r[5] + y);
         if (kind > 0 && kind < 7) {
           const item =
             kind === 2 && r[23] ? pathFrom(this.#view("span", index)) : this.#cache[index];
-          mark(ctx, r, item);
+          mark(ctx, r, item, rows);
         } else {
           if (kind >= 7 && kind <= 9) {
             ctx.beginPath();
