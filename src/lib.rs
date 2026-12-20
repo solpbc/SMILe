@@ -93,12 +93,12 @@ impl Track {
     fn active(&self, age: i64) -> bool {
         age >= 0 && age < self.active_span
     }
-    fn eval(&self, age: i64) -> Option<Value> {
-        if age >= self.span && !self.freeze {
+    fn eval(&self, age: i64, span: i64) -> Option<Value> {
+        if age >= span && !self.freeze {
             return None;
         }
-        let position = age.min(self.span) % self.dur;
-        if age >= self.span && position == 0 {
+        let position = age.min(span) % self.dur;
+        if age >= span && position == 0 {
             return self.values.last().copied();
         }
         let phase = position as f64 / self.dur as f64;
@@ -213,6 +213,19 @@ pub enum Change {
     Rotate(f32),
     FillOpacity(f32),
     StrokeOpacity(f32),
+    Scale(f32),
+    TranslateX(f32),
+    TranslateY(f32),
+    Opacity(f32),
+    Fill(u32),
+    Stroke(u32),
+    X(f32),
+    Y(f32),
+    Radius(f32),
+    Width(f32),
+    Height(f32),
+    StrokeWidth(f32),
+    End,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
@@ -232,6 +245,7 @@ pub struct Player {
     base: Vec<Row>,
     frame: Vec<Row>,
     starts: Vec<Option<i64>>,
+    stops: Vec<Option<i64>>,
     now: i64,
 }
 impl Scene {
@@ -244,6 +258,7 @@ impl Scene {
             scene: self.clone(),
             frame: base.clone(),
             base,
+            stops: vec![None; self.tracks.len()],
             starts: self.tracks.iter().map(|t| t.begin).collect(),
             now: 0,
         }
@@ -274,6 +289,7 @@ impl Player {
         for (s, t) in self.starts.iter_mut().zip(&self.scene.tracks) {
             *s = t.begin
         }
+        self.stops.fill(None);
         self.now = 0
     }
     pub fn rows(&self) -> &[Row] {
@@ -283,7 +299,7 @@ impl Player {
         if e.id.is_empty() {
             return Err("missing id");
         }
-        if e.change == Change::Begin {
+        if matches!(e.change, Change::Begin | Change::End) {
             return self
                 .scene
                 .tracks
@@ -298,18 +314,27 @@ impl Player {
             .position(|n| n.id == e.id)
             .ok_or("unknown shape or group id")?;
         let n = &self.scene.nodes[i];
+        let kind = n.base[6] as u8;
+        let mark = (1..=4).contains(&kind);
         let slot = match e.change {
+            Change::Scale(v) if kind == 0 && n.base[9] == 0. && v.abs() <= 8. => 0,
+            Change::TranslateX(v) | Change::TranslateY(v)
+                if kind == 0 && n.base[9] == 0. && v.abs() <= 8192. =>
+            {
+                0
+            }
+            Change::Opacity(v) if kind == 0 && (0.0..=1.).contains(&v) => 7,
+            Change::X(v) if matches!(kind, 1 | 3 | 4) && v.abs() <= 8192. => 7,
+            Change::Y(v) if matches!(kind, 1 | 3 | 4) && v.abs() <= 8192. => 8,
+            Change::Radius(v) if kind == 1 && (0.0..=8192.).contains(&v) => 9,
+            Change::Width(v) if kind == 4 && (0.0..=8192.).contains(&v) => 9,
+            Change::Height(v) if kind == 4 && (0.0..=8192.).contains(&v) => 10,
+            Change::Fill(v) if mark && v <= 0xffffff => 11,
+            Change::Stroke(v) if mark && v <= 0xffffff => 13,
+            Change::StrokeWidth(v) if mark && (0.0..=256.).contains(&v) => 15,
             Change::Rotate(a) if n.pivot.is_some() && a.abs() <= 36000. => 0,
-            Change::FillOpacity(v)
-                if (1.0..=4.).contains(&n.base[6]) && (0.0..=1.).contains(&v) =>
-            {
-                12
-            }
-            Change::StrokeOpacity(v)
-                if (1.0..=4.).contains(&n.base[6]) && (0.0..=1.).contains(&v) =>
-            {
-                14
-            }
+            Change::FillOpacity(v) if mark && (0.0..=1.).contains(&v) => 12,
+            Change::StrokeOpacity(v) if mark && (0.0..=1.).contains(&v) => 14,
             _ => return Err("incompatible base property or value out of range"),
         };
         if self
@@ -354,11 +379,30 @@ impl Player {
                     if self.starts[i].is_none_or(|start| match t.restart {
                         Restart::Always => true,
                         Restart::Never => false,
-                        Restart::Inactive => !t.active(e.at - start),
+                        Restart::Inactive => self.stops[i].is_some() || !t.active(e.at - start),
                     }) {
+                        self.stops[i] = None;
                         self.starts[i] = Some(e.at)
                     }
                 }
+                Change::End => {
+                    if let Some(start) = self.starts[i]
+                        && self.scene.tracks[i].active(e.at - start)
+                        && self.stops[i].is_none()
+                    {
+                        self.stops[i] = Some(e.at - start)
+                    }
+                }
+                Change::Scale(v) => self.base[i][..6].copy_from_slice(&[v, 0., 0., v, 0., 0.]),
+                Change::TranslateX(v) => self.base[i][4] = v,
+                Change::TranslateY(v) => self.base[i][5] = v,
+                Change::X(v) | Change::Opacity(v) => self.base[i][7] = v,
+                Change::Y(v) => self.base[i][8] = v,
+                Change::Radius(v) | Change::Width(v) => self.base[i][9] = v,
+                Change::Height(v) => self.base[i][10] = v,
+                Change::StrokeWidth(v) => self.base[i][15] = v,
+                Change::Fill(v) => self.base[i][11] = v as f32,
+                Change::Stroke(v) => self.base[i][13] = v as f32,
                 Change::Rotate(angle) => {
                     let [_, x, y] = self.scene.nodes[i].pivot.unwrap();
                     self.base[i][..6].copy_from_slice(&rotate([angle, x, y]))
@@ -370,9 +414,18 @@ impl Player {
         self.now = time;
         self.frame.copy_from_slice(&self.base);
         let mut wake = Wake::Idle;
-        for (t, start) in self.scene.tracks.iter().zip(&self.starts) {
+        for ((t, start), stop) in self.scene.tracks.iter().zip(&self.starts).zip(&self.stops) {
             let Some(start) = *start else { continue };
             let age = time - start;
+            if let Some(last) = *stop {
+                if t.freeze
+                    && last > 0
+                    && let Some(value) = t.eval(last, t.span.min(last))
+                {
+                    t.apply(&mut self.frame[t.node], value)
+                }
+                continue;
+            }
             if let Some(delay) = t.next(age) {
                 if delay == 0 {
                     wake = Wake::Continuous
@@ -382,7 +435,7 @@ impl Player {
                 }
             }
             if age >= 0
-                && let Some(value) = t.eval(age)
+                && let Some(value) = t.eval(age, t.span)
             {
                 t.apply(&mut self.frame[t.node], value)
             }

@@ -395,3 +395,49 @@ fn sparse_matches_dense_across_all_drawings() {
         }
     }
 }
+
+#[test]
+fn manual_stop_freezes_and_can_restart() {
+    let mut p = Scene::parse(include_str!("../art/host-end.svg"))
+        .unwrap()
+        .player();
+    let events = [event(100, "m", Change::Begin), event(440, "m", Change::End)];
+    assert_eq!(p.advance(850, 200., 200., &events), Ok(Wake::Idle));
+    assert_eq!(p.rows()[0][9], 47.);
+    p.advance(1000, 200., 200., &[event(900, "m", Change::Begin)])
+        .unwrap();
+    assert_eq!(p.rows()[0][9], 35.);
+    p.reset();
+    p.advance(850, 200., 200., &[]).unwrap();
+    assert_eq!(p.rows()[0][9], 24.);
+}
+#[test]
+fn rejected_geometry_batch_and_retry() {
+    let mut p = Scene::parse(include_str!("../art/host-x.svg"))
+        .unwrap()
+        .player();
+    let update = event(1, "mark", Change::X(55.));
+    for bad in [
+        Change::Radius(10.),
+        Change::Fill(0x1000000),
+        Change::Width(-1.),
+        Change::Scale(0.),
+        Change::Y(f32::NAN),
+    ] {
+        assert!(
+            p.advance(100, 200., 200., &[update, event(5, "mark", bad)])
+                .is_err()
+        );
+    }
+    p.advance(0, 200., 200., &[]).unwrap();
+    assert_eq!(p.rows()[0][7], 40.);
+    p.advance(
+        2,
+        200.,
+        200.,
+        &[update, event(2, "mark", Change::Width(35.))],
+    )
+    .unwrap();
+    assert_eq!(p.rows()[0][7], 55.);
+    assert_eq!(p.rows()[0][9], 35.);
+}

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <g id="m" transform="rotate(0 100 100)">
+  <rect id="mark" x="40" y="55" width="85" height="70" fill="#ffc545" stroke="#8899ff" stroke-width="12"/>
+  </g>
+</svg>

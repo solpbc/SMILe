@@ -19,6 +19,7 @@ jstring JNI(error)(JNIEnv *env, jclass cls, jlong handle) {
 void JNI(release)(JNIEnv *env, jclass cls, jlong handle) { smile_close(PLAYER); }
 void JNI(reset)(JNIEnv *env, jclass cls, jlong handle) { smile_reset(PLAYER); }
 jint JNI(queue)(JNIEnv *env, jclass cls, jlong handle, jlong at, jstring id, jint kind, jfloat v) {
+    if (!id) return smile_queue(PLAYER,at,NULL,kind,v);
     const char *s = (*env)->GetStringUTFChars(env,id,NULL);
     if (!s) return -2;
     int result = smile_queue(PLAYER, at, s, kind, v);

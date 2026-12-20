@@ -22,8 +22,22 @@ for (const line of trace.trim().split('\\n')){
  svg.setCurrentTime(+t/1000);
  const target=document.getElementById(id);
  if (+k===0) target.beginElement();
- else if (+k===1) target.setAttribute('transform','rotate('+value+' 100 100)');
- else throw Error('unsupported input '+k);
+ else if (+k===1) {
+   const pivot=target.getAttribute('transform').match(/rotate[(][^ ,)]+(.*)[)]/)[1];
+   target.setAttribute('transform','rotate('+value+pivot+')');
+ } else if (+k===4) target.setAttribute('transform','scale('+value+')');
+ else if (+k===5 || +k===6) {
+   const m=target.transform.baseVal.consolidate()?.matrix || svg.createSVGMatrix();
+   m[+k===5?'e':'f']=+value;
+   target.transform.baseVal.initialize(svg.createSVGTransformFromMatrix(m));
+ } else if (+k===16) target.endElement();
+ else {
+   let a=({2:'fill-opacity',3:'stroke-opacity',7:'opacity',8:'fill',9:'stroke',10:'x',11:'y',
+      12:'r',13:'width',14:'height',15:'stroke-width'})[k];
+   if (!a) throw Error('unsupported input '+k);
+   if (['circle','ellipse'].includes(target.localName) && ['x','y'].includes(a)) a='c'+a;
+   target.setAttribute(a,(+k===8||+k===9)?'#'+(+value).toString(16).padStart(6,'0'):value);
+ }
 }
 svg.setCurrentTime(ms/1000);
 return document.getElementById('ping')?.parentNode.r.animVal.value;
@@ -50,6 +64,9 @@ def check(browser, scene, times):
     for y,ms in enumerate(times):
         page=browser.new_page(viewport={"width":360,"height":360})
         page.set_content('<style>body{margin:0;background:black}svg{width:100%;height:100%}</style>'+xml)
+        if scene in groups["host"]:
+            page.evaluate(script,["",ms])
+            untouched=Image.open(BytesIO(page.screenshot())).convert("RGB")
         radius=page.evaluate(script,[events,ms])
         if scene=="trail":
             assert abs(radius-[2,12,6,2][y])<0.01,(ms,radius)
@@ -66,6 +83,8 @@ def check(browser, scene, times):
             assert not accepted(*errors(scene,missing,Image.open(ref).convert("RGB"))), (scene,"missing effect escaped")
         page.close()
         original=Image.open(ref).convert("RGB")
+        if scene in groups["host"]:
+            assert not accepted(*errors(scene,untouched,original)), (scene,"missing input escaped")
         sheet.paste(original,(0,y*360))
         for col,side in enumerate(("apple","wear"),1):
             path=dest/f"{scene}-{ms}-{side}.png"

@@ -204,5 +204,58 @@
       300,
       740
     ]
+  },
+  "host": {
+    "host-begin": [
+      850
+    ],
+    "host-rotate": [
+      850
+    ],
+    "host-fill-alpha": [
+      850
+    ],
+    "host-stroke-alpha": [
+      850
+    ],
+    "host-scale": [
+      850
+    ],
+    "host-tx": [
+      850
+    ],
+    "host-ty": [
+      850
+    ],
+    "host-opacity": [
+      850
+    ],
+    "host-fill": [
+      850
+    ],
+    "host-stroke": [
+      850
+    ],
+    "host-x": [
+      850
+    ],
+    "host-y": [
+      850
+    ],
+    "host-radius": [
+      850
+    ],
+    "host-width": [
+      850
+    ],
+    "host-height": [
+      850
+    ],
+    "host-stroke-width": [
+      850
+    ],
+    "host-end": [
+      850
+    ]
   }
 }

@@ -74,10 +74,11 @@ public final class Player implements AutoCloseable {
         if (handle==0) throw new IllegalStateException("closed");
     }
     public void reset() { alive(); reset(handle); }
-    public enum Property { BEGIN, ROTATE, FILL_OPACITY, STROKE_OPACITY }
+    public enum Property { BEGIN, ROTATE, FILL_OPACITY, STROKE_OPACITY, SCALE,
+        TRANSLATE_X, TRANSLATE_Y, OPACITY, FILL, STROKE, X, Y, RADIUS, WIDTH, HEIGHT, STROKE_WIDTH, END }
     public void input(long at, String id, Property kind, float v) {
         alive();
-        if (queue(handle,at,java.util.Objects.requireNonNull(id),kind.ordinal(),v)!=0)
+        if (queue(handle,at,id,kind==null?-1:kind.ordinal(),v)!=0)
             throw new IllegalArgumentException(error(handle));
     }
     public long draw(Canvas c,long ms,float w,float h) {

@@ -3,7 +3,7 @@
 import SwiftUI
 
 final class Player {
-    enum Property: Int32 { case begin, rotate, fillOpacity, strokeOpacity }
+    enum Property: Int32 { case begin, rotate, fillOpacity, strokeOpacity, scale, translateX, translateY, opacity, fill, stroke, x, y, radius, width, height, strokeWidth, end }
     struct Failure: Error { let reason: String }
     private let handle: OpaquePointer
     var rebuildPaths = false

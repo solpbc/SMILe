@@ -112,6 +112,24 @@ unsafe extern "C" fn smile_queue(
         1 => Change::Rotate(v),
         2 => Change::FillOpacity(v),
         3 => Change::StrokeOpacity(v),
+        4 => Change::Scale(v),
+        5 => Change::TranslateX(v),
+        6 => Change::TranslateY(v),
+        7 => Change::Opacity(v),
+        8 | 9 if v.fract() == 0. && (0.0..=16777215.).contains(&v) => {
+            if kind == 8 {
+                Change::Fill(v as u32)
+            } else {
+                Change::Stroke(v as u32)
+            }
+        }
+        10 => Change::X(v),
+        11 => Change::Y(v),
+        12 => Change::Radius(v),
+        13 => Change::Width(v),
+        14 => Change::Height(v),
+        15 => Change::StrokeWidth(v),
+        16 => Change::End,
         _ => return h.fail("unknown event"),
     };
     h.queue.push(Queued { id, at, change });
