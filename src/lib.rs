@@ -50,6 +50,9 @@ enum Target {
     Rotate,
     Translate,
     Scale,
+    Motion,
+    SkewX,
+    SkewY,
 }
 
 fn curve(t: f64, a: f64, b: f64) -> f64 {
@@ -69,6 +72,7 @@ fn ease(x: f64, [a, b, c, d]: [f32; 4]) -> f64 {
     curve((lo + hi) * 0.5, b.into(), d.into())
 }
 
+const FOREVER: i64 = i64::MAX / 2;
 struct Track {
     mode: Mode,
     restart: Restart,
@@ -80,19 +84,24 @@ struct Track {
     slot: usize,
     begin: Option<i64>,
     dur: i64,
-    repeats: Option<i64>,
+    span: i64,
+    active_span: i64,
     freeze: bool,
     values: Vec<Value>,
 }
 impl Track {
     fn active(&self, age: i64) -> bool {
-        age >= 0 && self.repeats.is_none_or(|n| age / self.dur < n)
+        age >= 0 && age < self.active_span
     }
     fn eval(&self, age: i64) -> Option<Value> {
-        if !self.active(age) {
-            return self.freeze.then(|| *self.values.last().unwrap());
+        if age >= self.span && !self.freeze {
+            return None;
         }
-        let phase = (age % self.dur) as f64 / self.dur as f64;
+        let position = age.min(self.span) % self.dur;
+        if age >= self.span && position == 0 {
+            return self.values.last().copied();
+        }
+        let phase = position as f64 / self.dur as f64;
         let i = self.times.partition_point(|&v| v <= phase) - 1;
         if self.mode == Mode::Discrete {
             return Some(self.values[i]);
@@ -103,6 +112,9 @@ impl Track {
         }
         Some(std::array::from_fn(|j| {
             let a = self.values[i][j];
+            if j == 2 && matches!(self.target, Target::Motion) {
+                return a;
+            }
             a + (self.values[i + 1][j] - a) * t as f32
         }))
     }
@@ -117,6 +129,14 @@ impl Track {
                 return;
             }
             Target::Rotate => rotate(v),
+            Target::SkewX => [1., 0., v[0].to_radians().tan(), 1., 0., 0.],
+            Target::SkewY => [1., v[0].to_radians().tan(), 0., 1., 0., 0.],
+            Target::Motion => {
+                let mut m = rotate([v[2], 0., 0.]);
+                m[4] = v[0];
+                m[5] = v[1];
+                m
+            }
             Target::Translate => [1., 0., 0., 1., v[0], v[1]],
             Target::Scale => [v[0], 0., 0., v[1], 0., 0.],
         };
@@ -126,17 +146,14 @@ impl Track {
         if age < 0 {
             return Some(-age);
         }
-        if !self.active(age) {
+        if age >= self.span {
             return None;
         }
         if self.mode != Mode::Discrete {
             return Some(0);
         }
         if self.values.len() == 1 {
-            return self
-                .repeats
-                .filter(|_| !self.freeze)
-                .map(|n| n * self.dur - age);
+            return (!self.freeze && self.span < FOREVER).then_some(self.span - age);
         }
         let pos = age % self.dur;
         let phase = pos as f64 / self.dur as f64;
@@ -152,7 +169,7 @@ impl Track {
         if (tick as f64 / self.dur as f64) < next {
             tick += 1;
         }
-        Some((tick - pos).max(1))
+        Some((tick - pos).max(1).min(self.span - age))
     }
 }
 

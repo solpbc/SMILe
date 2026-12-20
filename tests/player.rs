@@ -197,7 +197,7 @@ fn invalid_feature_combinations() {
     }
     for bad in [
         "restart='sometimes'",
-        "calcMode='paced'",
+        "calcMode='other'",
         "keyTimes='0;0.9'",
         "keyTimes='0;NaN'",
         "keySplines='0 0 1 1'",
@@ -312,5 +312,86 @@ fn reject_unsafe_effects() {
             Scene::parse(&xml(&format!("{bad}<circle r='1'/>"))).is_err(),
             "{bad}"
         )
+    }
+}
+
+#[test]
+fn partial_end_and_wake() {
+    for fill in ["freeze", "remove"] {
+        let mut p=Scene::parse(&xml(&format!("<circle r='3'><animate attributeName='r' values='0;10' dur='100ms' repeatCount='1.5' fill='{fill}'/></circle>"))).unwrap().player();
+        for t in [149, 150, 151] {
+            let wake = p.advance(t, 200., 200., &[]).unwrap();
+            let r = if t == 149 {
+                4.9
+            } else if fill == "freeze" {
+                5.
+            } else {
+                3.
+            };
+            assert!((p.rows()[0][9] - r).abs() < 0.00001);
+            assert_eq!(
+                wake,
+                if t == 149 {
+                    Wake::Continuous
+                } else {
+                    Wake::Idle
+                }
+            );
+        }
+    }
+    let mut p=Scene::parse(&xml("<circle r='3'><animate attributeName='r' values='2;7' calcMode='discrete' dur='100ms' max='35ms'/></circle>")).unwrap().player();
+    assert_eq!(p.advance(0, 200., 200., &[]), Ok(Wake::At(35)));
+    assert_eq!(p.rows()[0][9], 2.);
+    assert_eq!(p.advance(35, 200., 200., &[]), Ok(Wake::Idle));
+    assert_eq!(p.rows()[0][9], 3.);
+}
+#[test]
+fn minimum_holds_restart_lock() {
+    let mut p=Scene::parse(&xml("<circle r='3'><animate id='x' begin='indefinite' restart='whenNotActive' attributeName='r' values='2;7' fill='freeze' dur='100ms' min='150ms'/></circle>")).unwrap().player();
+    for (t, r) in [(0, 2.), (110, 7.), (149, 7.), (150, 2.)] {
+        p.advance(t, 200., 200., &[event(t, "x", Change::Begin)])
+            .unwrap();
+        assert_eq!(p.rows()[0][9], r);
+    }
+}
+#[test]
+fn invalid_motion_and_durations() {
+    for data in [
+        "repeatCount='NaN'",
+        "repeatCount='0.001'",
+        "min='3s' max='1s'",
+        "end='0s'",
+        "repeatDur='0ms'",
+        "calcMode='paced' keyTimes='0;1'",
+    ] {
+        assert!(Scene::parse(&xml(&format!("<circle r='2'><animate attributeName='r' values='1;3' dur='100ms' {data}/></circle>"))).is_err(),"{data}");
+    }
+    for data in ["M1 1", "M1 1L1 1", "M1 1L2 2M3 3L4 4", "M0 0L1 9000"] {
+        assert!(
+            Scene::parse(&xml(&format!(
+                "<g><animateMotion path='{data}' dur='1s'/></g>"
+            )))
+            .is_err(),
+            "{data}"
+        );
+    }
+}
+#[test]
+fn sparse_matches_dense_across_all_drawings() {
+    for file in std::fs::read_dir("art").unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().unwrap() != "svg" {
+            continue;
+        }
+        let s = Scene::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let (mut sparse, mut dense) = (s.player(), s.player());
+        let mut wake = Wake::At(0);
+        for t in 0..=2400 {
+            if wake == Wake::Continuous || wake == Wake::At(t) {
+                wake = sparse.advance(t, 360., 360., &[]).unwrap()
+            }
+            dense.advance(t, 360., 360., &[]).unwrap();
+            assert_eq!(sparse.rows(), dense.rows(), "{path:?} t={t}");
+        }
     }
 }

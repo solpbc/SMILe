@@ -84,12 +84,134 @@ fn clock(n: Xml, s: &str) -> Res<i64> {
     }
     Ok(ms)
 }
+fn interval(n: Xml, dur: i64, begin: Option<i64>) -> Res<(i64, i64)> {
+    let mut span = match n.attribute("repeatCount") {
+        None if n.has_attribute("repeatDur") => FOREVER,
+        None => dur,
+        Some("indefinite") => FOREVER,
+        Some(s) => {
+            let count = s
+                .parse::<f64>()
+                .map_err(|_| err(n, "invalid repeatCount"))?;
+            let ms = count * dur as f64;
+            if !(0.0..=1000000.).contains(&count)
+                || ms.round() < 1.
+                || (ms - ms.round()).abs() > 0.00001
+            {
+                return Err(err(
+                    n,
+                    "positive repeatCount up to 1000000 ending on a whole ms",
+                ));
+            }
+            ms.round() as i64
+        }
+    };
+    let limit = |k| match n.attribute(k) {
+        None | Some("indefinite") => Ok(FOREVER),
+        Some(s) => clock(n, s),
+    };
+    let max = limit("max")?;
+    let min = clock(n, n.attribute("min").unwrap_or("0s"))?;
+    if min > max {
+        return Err(err(n, "min exceeds max"));
+    }
+    span = span.min(limit("repeatDur")?);
+    if let Some(end) = n.attribute("end") {
+        span =
+            span.min(clock(n, end)? - begin.ok_or_else(|| err(n, "end requires a clock begin"))?);
+    }
+    span = span.min(max);
+    if span <= 0 {
+        return Err(err(n, "empty active duration"));
+    }
+    Ok((span, span.max(min)))
+}
+
+fn distances(n: Xml, v: &[Value], motion: bool) -> Res<Vec<f64>> {
+    let mut times = vec![0.];
+    let mut length = 0.;
+    for pair in v.windows(2) {
+        let d = (0..if motion { 2 } else { 3 })
+            .map(|i| (f64::from(pair[0][i]) - f64::from(pair[1][i])).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        if d <= 1e-7 {
+            return Err(err(n, "paced values need distinct neighbours"));
+        }
+        length += d;
+        times.push(length);
+    }
+    for t in &mut times {
+        *t /= length
+    }
+    Ok(times)
+}
+
+fn motion_path(n: Xml) -> Res<Vec<Value>> {
+    use kurbo::PathEl;
+    let d = attr(n, "path")?;
+    path(n, d)?;
+    let p = kurbo::BezPath::from_svg(d).map_err(|e| err(n, e))?;
+    let mut points = Vec::<Value>::new();
+    let mut invalid = false;
+    kurbo::flatten(p, 0.05, |el| {
+        if points.len() > 1024 {
+            invalid = true;
+            return;
+        }
+        let q = match el {
+            PathEl::MoveTo(q) if points.is_empty() => q,
+            PathEl::LineTo(q) => q,
+            PathEl::ClosePath if !points.is_empty() => {
+                kurbo::Point::new(points[0][0].into(), points[0][1].into())
+            }
+            _ => {
+                invalid = true;
+                return;
+            }
+        };
+        let v = [q.x as f32, q.y as f32, 0.];
+        if points.last() != Some(&v) {
+            points.push(v)
+        }
+    });
+    if invalid
+        || !(2..=1024).contains(&points.len())
+        || points
+            .iter()
+            .flatten()
+            .any(|v| !v.is_finite() || v.abs() > 8192.)
+    {
+        return Err(err(n, "use one motion subpath of 2..1024 samples"));
+    }
+    let rotation = n.attribute("rotate").unwrap_or("0");
+    for i in 0..points.len() - 1 {
+        let [x, y, _] = points[i];
+        let [u, v, _] = points[i + 1];
+        points[i][2] = match rotation {
+            "auto" | "auto-reverse" => {
+                (v - y).atan2(u - x).to_degrees() + if rotation == "auto" { 0. } else { 180. }
+            }
+            s => number(n, s, -8192., 8192.)?,
+        };
+    }
+    let end = points.len() - 1;
+    points[end][2] = points[end - 1][2];
+    Ok(points)
+}
+
 fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
     let tag = n.tag_name().name();
     let set = tag == "set";
     let transform = tag == "animateTransform";
-    let mut keys = "attributeName begin dur repeatCount fill restart to".to_string();
-    if !set {
+    let motion = tag == "animateMotion";
+    let mut keys = "begin dur repeatCount repeatDur min max end fill restart".to_string();
+    if motion {
+        keys.push_str(" path rotate calcMode")
+    } else {
+        keys.push_str(" attributeName to")
+    }
+    if !set && !motion {
         keys.push_str(" from values calcMode keyTimes keySplines")
     }
     if transform {
@@ -99,10 +221,14 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
     if n.children().any(|c| c.is_element()) {
         return Err(err(n, "animation must be empty"));
     }
-    let name = attr(n, "attributeName")?;
+    let name = if motion {
+        "transform"
+    } else {
+        attr(n, "attributeName")?
+    };
     let (slot, min, max) = match (name, kind) {
         ("opacity", 0) => (7, 0., 1.),
-        ("transform", 0) if transform => (0, -8192., 8192.),
+        ("transform", _) if transform || motion => (0, -8192., 8192.),
         ("cx", 1 | 3) | ("x", 4) => (7, -8192., 8192.),
         ("cy", 1 | 3) | ("y", 4) => (8, -8192., 8192.),
         ("r", 1) | ("rx", 3) | ("width", 4) => (9, 0., 8192.),
@@ -118,8 +244,12 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
     if transform && slot != 0 {
         return Err(err(n, "animateTransform requires group transform"));
     }
-    let target = if transform {
+    let target = if motion {
+        Target::Motion
+    } else if transform {
         match attr(n, "type")? {
+            "skewX" => Target::SkewX,
+            "skewY" => Target::SkewY,
             "rotate" => Target::Rotate,
             "scale" => Target::Scale,
             "translate" => Target::Translate,
@@ -139,15 +269,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         s if s.starts_with('-') => Some(-clock(n, &s[1..])?),
         s => Some(clock(n, s)?),
     };
-    let repeats = match n.attribute("repeatCount").unwrap_or("1") {
-        "indefinite" => None,
-        s => Some(
-            s.parse::<i64>()
-                .ok()
-                .filter(|n| (1..=1000000).contains(n))
-                .ok_or_else(|| err(n, "use positive integer repeatCount or indefinite"))?,
-        ),
-    };
+    let (span, active_span) = interval(n, dur, begin)?;
     let freeze = match n.attribute("fill").unwrap_or("remove") {
         "remove" => false,
         "freeze" => true,
@@ -159,53 +281,73 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         "always" => Restart::Always,
         _ => return Err(err(n, "invalid restart")),
     };
+    let paced = n.attribute("calcMode") == Some("paced") || motion;
+    if paced
+        && (n.has_attribute("keyTimes")
+            || n.has_attribute("keySplines")
+            || matches!(target, Target::Rotate | Target::SkewX | Target::SkewY))
+    {
+        return Err(err(n, "paced needs distance values without explicit times"));
+    }
+    if motion
+        && (n.attribute("calcMode").unwrap_or("paced") != "paced"
+            || n.parent().unwrap().has_attribute("transform"))
+    {
+        return Err(err(n, "put paced motion on an untransformed target"));
+    }
     let mode = if set {
         Mode::Discrete
     } else {
         match n.attribute("calcMode").unwrap_or("linear") {
-            "linear" => Mode::Linear,
+            "linear" | "paced" => Mode::Linear,
             "discrete" => Mode::Discrete,
             "spline" => Mode::Spline,
             _ => return Err(err(n, "expected linear, discrete or spline")),
         }
     };
-    let parts = match (
-        n.attribute("values"),
-        n.attribute("from"),
-        n.attribute("to"),
-    ) {
-        (Some(s), None, None) => s.split(';').collect::<Vec<_>>(),
-        (None, Some(a), Some(b)) => vec![a, b],
-        (None, None, Some(b)) if set => vec![b],
-        _ => return Err(err(n, "use values, from and to, or set with to")),
-    };
-    if (!set && parts.len() < 2) || parts.len() > 64 {
-        return Err(err(n, "use 2..64 values"));
-    }
-    let mut values = Vec::new();
-    for s in parts {
-        let value = match target {
-            Target::Number => [number(n, s, min, max)?, 0., 0.],
-            Target::Color => {
-                let c = paint(n, s.trim())? as i32;
-                if c < 0 {
-                    return Err(err(n, "animate solid colours only"));
-                }
-                [(c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
-            }
-            _ => match (&target, numbers(n, s)?.as_slice()) {
-                (Target::Rotate, [a, x, y]) => [*a, *x, *y],
-                (Target::Rotate, [a]) | (Target::Translate, [a]) => [*a, 0., 0.],
-                (Target::Translate, [x, y]) => [*x, *y, 0.],
-                (Target::Scale, [x]) if x.abs() <= 8. => [*x, *x, 0.],
-                (Target::Scale, [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, *y, 0.],
-                _ => return Err(err(n, "bad transform parameters")),
-            },
+    let mut values = if motion { motion_path(n)? } else { vec![] };
+    if !motion {
+        let parts = match (
+            n.attribute("values"),
+            n.attribute("from"),
+            n.attribute("to"),
+        ) {
+            (Some(s), None, None) => s.split(';').collect::<Vec<_>>(),
+            (None, Some(a), Some(b)) => vec![a, b],
+            (None, None, Some(b)) if set => vec![b],
+            _ => return Err(err(n, "use values, from and to, or set with to")),
         };
-        values.push(value);
+        if (!set && parts.len() < 2) || parts.len() > 64 {
+            return Err(err(n, "use 2..64 values"));
+        }
+
+        for s in parts {
+            let value = match target {
+                Target::Number => [number(n, s, min, max)?, 0., 0.],
+                Target::Color => {
+                    let c = paint(n, s.trim())? as i32;
+                    if c < 0 {
+                        return Err(err(n, "animate solid colours only"));
+                    }
+                    [(c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
+                }
+                _ => match (&target, numbers(n, s)?.as_slice()) {
+                    (Target::SkewX | Target::SkewY, [a]) if a.abs() <= 80. => [*a, 0., 0.],
+                    (Target::Rotate, [a, x, y]) => [*a, *x, *y],
+                    (Target::Rotate, [a]) | (Target::Translate, [a]) => [*a, 0., 0.],
+                    (Target::Translate, [x, y]) => [*x, *y, 0.],
+                    (Target::Scale, [x]) if x.abs() <= 8. => [*x, *x, 0.],
+                    (Target::Scale, [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, *y, 0.],
+                    _ => return Err(err(n, "bad transform parameters")),
+                },
+            };
+            values.push(value);
+        }
     }
     let len = values.len();
-    let times = if let Some(keys) = n.attribute("keyTimes") {
+    let times = if paced {
+        distances(n, &values, motion)?
+    } else if let Some(keys) = n.attribute("keyTimes") {
         let times = keys
             .split(';')
             .map(|s| {
@@ -257,7 +399,8 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         slot,
         begin,
         dur,
-        repeats,
+        span,
+        active_span,
         freeze,
         values,
     })
@@ -607,7 +750,10 @@ impl Scene {
             self.visit(target, Some(i), depth + 1)?
         }
         for c in n.children().filter(Xml::is_element) {
-            if matches!(c.tag_name().name(), "animate" | "animateTransform" | "set") {
+            if matches!(
+                c.tag_name().name(),
+                "animate" | "animateTransform" | "animateMotion" | "set"
+            ) {
                 let t = track(c, i, kind)?;
                 if self.tracks.len() >= 128 {
                     return Err(err(c, "budget: over 128 tracks"));
