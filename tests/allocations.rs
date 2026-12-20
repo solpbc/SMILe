@@ -41,4 +41,19 @@ fn no_allocations_after_load() {
         std::hint::black_box(p.rows());
     }
     assert_eq!(COUNT.load(Relaxed) - before, 0);
+    for entry in std::fs::read_dir("art").unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().unwrap() != "svg" {
+            continue;
+        }
+        let mut player = Scene::parse(&std::fs::read_to_string(&path).unwrap())
+            .unwrap()
+            .player();
+        let start = COUNT.load(Relaxed);
+        for t in (0..3600).step_by(16) {
+            player.advance(t, 360., 360., &[]).unwrap();
+            std::hint::black_box(player.rows());
+        }
+        assert_eq!(COUNT.load(Relaxed), start, "{path:?}");
+    }
 }

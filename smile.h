@@ -5,22 +5,36 @@
 typedef struct Smile Smile;
 // One owner. Release a failed load too. All borrowed spans expire on release.
 // Read the frame before the next operation. Size is in floats.
-Smile *smile_open(const uint8_t *xml, uint32_t length);
-const char *smile_error(const Smile *);
-void smile_close(Smile *);
-void smile_reset(Smile *);
-const float *smile_span(const Smile *, int32_t index, uint32_t *size);
+Smile* smile_open(const uint8_t* xml, uint32_t length);
+const char* smile_error(const Smile*);
+void smile_close(Smile*);
+void smile_reset(Smile*);
+const float* smile_span(const Smile*, int32_t index, uint32_t* size);
 // Borrowed UTF-8, size in bytes.
-const uint8_t *smile_text(const Smile *, uint32_t index, uint32_t *size);
+const uint8_t* smile_text(const Smile*, uint32_t index, uint32_t* size);
 // Premultiplied sRGB RGBA for a layer. Size in bytes.
-const uint8_t *smile_pixels(const Smile *, uint32_t index, uint32_t *size);
+const uint8_t* smile_pixels(const Smile*, uint32_t index, uint32_t* size);
 enum SmileProperty {
-    SMILE_BEGIN, SMILE_ROTATE, SMILE_FILL_OPACITY, SMILE_STROKE_OPACITY,
-    SMILE_SCALE, SMILE_TRANSLATE_X, SMILE_TRANSLATE_Y, SMILE_OPACITY,
-    SMILE_FILL, SMILE_STROKE, SMILE_X, SMILE_Y, SMILE_RADIUS, SMILE_WIDTH,
-    SMILE_HEIGHT, SMILE_STROKE_WIDTH, SMILE_END
+  SMILE_BEGIN,
+  SMILE_ROTATE,
+  SMILE_FILL_OPACITY,
+  SMILE_STROKE_OPACITY,
+  SMILE_SCALE,
+  SMILE_TRANSLATE_X,
+  SMILE_TRANSLATE_Y,
+  SMILE_OPACITY,
+  SMILE_FILL,
+  SMILE_STROKE,
+  SMILE_X,
+  SMILE_Y,
+  SMILE_RADIUS,
+  SMILE_WIDTH,
+  SMILE_HEIGHT,
+  SMILE_STROKE_WIDTH,
+  SMILE_END
 };
 // Queue one SmileProperty. Zero means success.
-int32_t smile_queue(Smile *, int64_t at, const char *id, int32_t kind, float value);
+int32_t smile_queue(Smile*, int64_t at, const char* id, int32_t kind,
+                    float value);
 // -2 error, -1 continuous, 0 idle, positive next change in document ms.
-int64_t smile_draw(Smile *, int64_t ms, float width, float height);
+int64_t smile_draw(Smile*, int64_t ms, float width, float height);

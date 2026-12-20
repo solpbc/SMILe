@@ -277,7 +277,7 @@ fn static_paint_is_shared_and_bounded() {
         .find(|&i| scene.pixels(i).is_some())
         .unwrap();
     let data = scene.pixels(index).unwrap();
-    assert_eq!(data.len(), 400 * 400 * 4);
+    assert!(!data.is_empty() && data.len() < 400 * 400 * 4);
     let mut p = scene.player();
     for t in 0..500 {
         let w = 200. + t as f32;
@@ -287,8 +287,6 @@ fn static_paint_is_shared_and_bounded() {
     }
     for bad in [
         "<rect width='1' height='1' fill='url(#missing)'/>",
-        "<defs><pattern id='x' width='1' height='1000' patternUnits='userSpaceOnUse'><circle r='2'/></pattern></defs>",
-        "<defs><pattern id='x' width='2' height='2' patternUnits='userSpaceOnUse'><circle r='2' fill='url(#x)'/></pattern></defs>",
         "<circle r='2' opacity='0.5'><set attributeName='r' to='3' dur='1s'/></circle>",
         "<circle r='1' style='mix-blend-mode:multiply'/>",
         "<circle r='1' fill='url(file:///tmp/test)'/>",
@@ -465,4 +463,60 @@ fn embedded_content_and_bad_neighbors() {
     ] {
         assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
     }
+}
+
+#[test]
+fn definitions_are_checked_even_if_unused() {
+    let check =
+        |def: &str| Scene::parse(&xml(&format!("<defs>{def}</defs><circle r='10'/>"))).err();
+    let pattern = |h, fill: &str| {
+        check(&format!(
+            "<pattern id='x' width='2' height='{h}' patternUnits='userSpaceOnUse'><circle r='2' fill='{fill}'/></pattern>"
+        ))
+    };
+    assert!(pattern(2, "red").is_none());
+    assert!(pattern(1000, "red").unwrap().contains("expected"));
+    assert!(pattern(2, "url(#x)").unwrap().contains("solid"));
+    assert!(check("<circle r='2' fill='url(https://example.org)'/>").is_some());
+    assert!(check("<circle r='2' style='stroke-width:-3'/>").is_some());
+}
+#[test]
+fn transforms_compose_within_budget() {
+    let nested = |open: &str, count| {
+        xml(&format!(
+            "{}<circle r='1'/>{}",
+            open.repeat(count),
+            "</g>".repeat(count)
+        ))
+    };
+    assert!(
+        Scene::parse(&nested(
+            "<g transform='scale(8) scale(8) scale(8) scale(8) scale(8)'>",
+            9
+        ))
+        .is_err()
+    );
+    assert!(
+        Scene::parse(&nested(
+            "<g><animateTransform attributeName='transform' type='scale' values='1;8' dur='1s'/>",
+            6
+        ))
+        .is_err()
+    );
+    let mut p = Scene::parse(&nested("<g transform='scale(8)'>", 5))
+        .unwrap()
+        .player();
+    p.advance(0, 8192., 8192., &[]).unwrap();
+    assert!(p.rows().as_flattened().iter().all(|v| v.is_finite()));
+    let mut p = Scene::parse(&xml(
+        "<defs><circle id='x' r='2'/></defs><use id='copy' x='40' y='50' href='#x'/>",
+    ))
+    .unwrap()
+    .player();
+    assert!(
+        p.advance(1, 200., 200., &[event(1, "copy", Change::TranslateX(5.))])
+            .is_err()
+    );
+    p.advance(0, 200., 200., &[]).unwrap();
+    assert_eq!(&p.rows()[1][4..6], &[40., 50.]);
 }

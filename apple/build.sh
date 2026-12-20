@@ -8,9 +8,9 @@ mkdir -p target/{watchsimulator,watchos}
 cargo build --release --locked --lib --target aarch64-apple-watchos-sim
 cp target/aarch64-apple-watchos-sim/release/libsmile.a target/watchsimulator/
 if [[ -z "${SIM_ONLY:-}" ]]; then
-cargo build --release --locked --lib --target aarch64-apple-watchos
-cargo +nightly-2026-11-15 build -Zbuild-std=std,panic_abort --release --locked --lib --target arm64_32-apple-watchos
-lipo -create target/{aarch64,arm64_32}-apple-watchos/release/libsmile.a -output target/watchos/libsmile.a
+    cargo build --release --locked --lib --target aarch64-apple-watchos
+    cargo +nightly-2026-11-15 build -Zbuild-std=std,panic_abort --release --locked --lib --target arm64_32-apple-watchos
+    lipo -create target/{aarch64,arm64_32}-apple-watchos/release/libsmile.a -output target/watchos/libsmile.a
 fi
 package=target/SMILe
 mkdir -p "$package/Sources/SMILe" target/include

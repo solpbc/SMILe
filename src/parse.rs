@@ -739,12 +739,14 @@ impl Scene {
                 return Err(err(n, "transform the use instead"));
             }
             let (view, ratio) = view_box(n)?;
-            let r = self.nodes[parent.ok_or_else(|| err(n, "symbol needs use"))?].base;
-            row[..6].copy_from_slice(&fit(view, r[9], r[10], ratio));
+            if let Some(index) = parent {
+                let r = self.nodes[index].base;
+                row[..6].copy_from_slice(&fit(view, r[9], r[10], ratio));
+            }
         }
         let i = self.nodes.len();
         self.nodes.push(Node {
-            id: if in_defs(n) {
+            id: if in_defs(n) || n.has_tag_name("use") {
                 String::new()
             } else {
                 n.attribute("id").unwrap_or("").into()
@@ -873,6 +875,20 @@ pub fn compile(xml: &str) -> Res<Scene> {
                     return Err(err(c, "unsupported definition"));
                 }
             }
+            // Validate unused definitions with exactly the live shape rules.
+            let mut validation = Scene {
+                view,
+                ratio,
+                nodes: vec![],
+                tracks: vec![],
+            };
+            for c in n
+                .children()
+                .filter(Xml::is_element)
+                .filter(|c| !layer::resource(*c))
+            {
+                validation.visit(c, None, 1)?;
+            }
         } else {
             scene.visit(n, None, 1)?
         }
@@ -882,6 +898,27 @@ pub fn compile(xml: &str) -> Res<Scene> {
     }
     if scene.cost().2 > 16384 {
         return Err(err(root, "budget: simplify paths"));
+    }
+    // Bound the product of the infinity norms of all ancestor linear
+    // transforms, allowing for animation and any legal future host input.
+    let mut bounds = [1f32; 256];
+    for (i, node) in scene.nodes.iter().enumerate() {
+        let m = &node.base;
+        let mut norm = (m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs());
+        if !node.id.is_empty() && m[6] == 0. {
+            norm = norm.max(8.)
+        }
+        for track in scene.tracks.iter().filter(|t| t.node == i && t.slot == 0) {
+            norm = norm.max(match track.target {
+                Target::Scale | Target::SkewX | Target::SkewY => 8.,
+                Target::Rotate | Target::Motion => 2.,
+                _ => 1.,
+            });
+        }
+        bounds[i] = node.parent.map_or(1., |p| bounds[p]) * norm;
+        if bounds[i] > 65536. {
+            return Err(err(root, "cumulative transform budget exceeded"));
+        }
     }
     Ok(scene)
 }

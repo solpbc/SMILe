@@ -355,18 +355,40 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         ..Default::default()
     };
     let tree = usvg::Tree::from_str(&xml, &options).map_err(|e| err(n, e))?;
-    let mut map = tiny_skia::Pixmap::new(EDGE as u32, EDGE as u32)
-        .ok_or_else(|| err(n, "layer allocation failed"))?;
-    resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+    // The parent can move an initially offscreen layer into view. Keep its
+    // local bounds, including filter margins and a pixel for antialiasing.
+    let bounds = tree.root().abs_layer_bounding_box();
+    let left = bounds.left().floor() - 1.;
+    let top = bounds.top().floor() - 1.;
+    let width = bounds.right().ceil() + 1. - left;
+    let height = bounds.bottom().ceil() + 1. - top;
+    if !(1.0..=804.).contains(&width) || !(1.0..=804.).contains(&height) {
+        return Err(err(n, "paint bounds exceed twice the viewBox"));
+    }
+    let scale = (EDGE as f32 / width.max(height)).min(1.);
+    let pw = ((width * scale).ceil() as u32).min(EDGE as u32);
+    let ph = ((height * scale).ceil() as u32).min(EDGE as u32);
+    let mut map =
+        tiny_skia::Pixmap::new(pw, ph).ok_or_else(|| err(n, "layer allocation failed"))?;
+    let transform =
+        tiny_skia::Transform::from_row(scale, 0., 0., scale, -left * scale, -top * scale);
+    resvg::render(&tree, transform, &mut map.as_mut());
     if map.pixels().iter().all(|p| p.alpha() == 0) {
         return Err(err(n, "empty layer, check paint and viewBox"));
     }
     let mut base = [0.; 24];
     base[..6].copy_from_slice(&ID);
     base[6] = 5.;
-    base[7..11].copy_from_slice(&scene.view);
-    base[16] = EDGE as f32;
-    base[17] = EDGE as f32;
+    let unit_x = w / EDGE as f32;
+    let unit_y = h / EDGE as f32;
+    base[7..11].copy_from_slice(&[
+        x + left * unit_x,
+        y + top * unit_y,
+        pw as f32 * unit_x / scale,
+        ph as f32 * unit_y / scale,
+    ]);
+    base[16] = pw as f32;
+    base[17] = ph as f32;
     scene.nodes.push(Node {
         id: String::new(),
         base,

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <linearGradient id="sun" x2="80%" y2="100%">
+  <stop offset="0" stop-color="#ffee64"/>
+  <stop offset="0.55" stop-color="#ff6587"/>
+  <stop offset="1" stop-color="#793dff"/>
+  </linearGradient>
+  </defs>
+  <g>
+  <animateTransform attributeName="transform" type="translate" values="45 0;145 0" dur="1s"/>
+  <circle cx="0" cy="100" r="46" fill="url(#sun)"/>
+  </g>
+</svg>
