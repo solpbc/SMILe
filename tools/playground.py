@@ -118,6 +118,30 @@ def component(browser):
     p.close()
 
 
+def check_smile(p):
+    loc = p.locator
+    expect(loc("#result")).to_contain_text("strict passed")
+    assert loc("#examples").input_value() == "smile"
+    assert loc("#examples option").count() == len(cases) + 1
+    svg = Path("art/smile.svg").read_bytes()
+    assert loc("#xml").input_value().encode() == svg
+    with p.expect_download() as save:
+        p.click("#save")
+    assert save.value.path().read_bytes() == svg
+    poses = [
+        loc("#seek").evaluate(
+            """(slider, ms) => {
+          slider.value = ms
+          slider.dispatchEvent(new Event("input"))
+          return document.querySelector("#screen").toDataURL()
+        }""",
+            ms,
+        )
+        for ms in cases["smile"]
+    ]
+    assert poses[0] == poses[-1] and poses[0] != poses[1]
+
+
 def playground(browser):
     p = browser.new_page(
         reduced_motion="reduce", viewport={"width": 375, "height": 850}
@@ -126,7 +150,9 @@ def playground(browser):
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
     requests = host(p)
-    p.goto(origin + "index.html")
+    p.goto(origin + "index.html#gauge")
+    expect(p.locator("#examples")).to_have_value("gauge")
+    p.goto(origin + "index.html?fresh")
     p.wait_for_selector("#workspace")
     loc = p.locator
 
@@ -223,8 +249,9 @@ def playground(browser):
         p.unroute("**/*")
         p.context.set_offline(True)
         p.goto(path.as_uri())
-        expect(loc("#result")).to_contain_text("strict passed")
-        assert loc("#examples").input_value() == "voyage"
+        check_smile(p)
+        p.goto(Path("playground.html").resolve().as_uri())
+        check_smile(p)
     finally:
         path.unlink()
     assert not errors and not requests, (errors, requests)

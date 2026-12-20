@@ -396,7 +396,7 @@ async function boot() {
   $("examples").append(new Option("custom SVG", ""));
   $("examples").firstChild.disabled = true;
   for (const [name, items] of Object.entries({
-    featured: { voyage: 1, gauge: 1, trail: 1, dial: 1, stencil: 1, linked: 1 },
+    featured: { smile: 1, voyage: 1, gauge: 1, trail: 1, dial: 1, stencil: 1, linked: 1 },
     ...groups,
   })) {
     const g = element("optgroup");
@@ -485,7 +485,8 @@ async function boot() {
   };
   $("workspace").hidden = false;
   $("load").hidden = true;
-  choose("voyage");
+  const requested = location.hash.slice(1);
+  choose(Object.hasOwn(examples, requested) ? requested : "smile");
 }
 boot().catch((e) => {
   $("load").textContent = e.message;

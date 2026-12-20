@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <title>A smile and a wink</title>
+  <defs>
+    <radialGradient id="sun" cx="44%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#fff08b"/>
+      <stop offset=".68" stop-color="#ffcf39"/>
+      <stop offset="1" stop-color="#ff981f"/>
+    </radialGradient>
+  </defs>
+  <circle cx="100" cy="100" r="85" fill="url(#sun)"/>
+  <g fill="#382028">
+    <animateTransform attributeName="transform" type="rotate" dur="3s" repeatCount="indefinite"
+      values="0 100 100;-12 100 100;-12 100 100;0 100 100;0 100 100"
+      keyTimes="0;.22;.38;.58;1"/>
+    <g fill="#ff8170">
+      <ellipse cx="51" cy="109" rx="13" ry="8"/>
+      <ellipse cx="149" cy="109" rx="13" ry="8"/>
+    </g>
+    <path fill="none" stroke="#382028" stroke-width="13" stroke-linecap="round" d="M67 74Q67 81 67 88"/>
+    <g fill="none" stroke="#382028" stroke-linecap="round">
+      <path stroke-width="13" d="M133 74Q133 81 133 88">
+        <animate attributeName="d" dur="3s" repeatCount="indefinite"
+          values="M133 74Q133 81 133 88;M133 74Q133 81 133 88;M120 86Q132 69 146 82;M120 86Q132 69 146 82;M133 74Q133 81 133 88;M133 74Q133 81 133 88"
+          keyTimes="0;.17;.23;.37;.43;1"/>
+      </path>
+      <path stroke-width="10" d="M64 122Q100 161 136 122">
+        <animate attributeName="d" dur="3s" repeatCount="indefinite"
+          values="M64 122Q100 161 136 122;M60 118Q100 177 140 118;M60 118Q100 177 140 118;M64 122Q100 161 136 122;M64 122Q100 161 136 122"
+          keyTimes="0;.22;.38;.58;1"/>
+      </path>
+    </g>
+  </g>
+</svg>

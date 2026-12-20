@@ -15,9 +15,11 @@ format:
 clean:
 	cargo clean
 
-.PHONY: web web-test
+.PHONY: web web-test playground
 web:
 	python3 web/build.py
+playground: web
+	cp target/web/index.html playground.html
 web-test: web
 	python3 tools/playground.py
 	python3 tools/web.py

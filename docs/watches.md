@@ -70,7 +70,9 @@ adb -s "$SERIAL" shell am start -S -n org.solpbc.smile/.Demo
 
 ## Example run
 
-The [profile 3 report](checks/profile3.csv) covers [the current fixtures](../tools/cases.json) on the watchOS 26.5 Series 11 simulator and Wear OS API 34 round emulator.
+[Smile](checks/smile-pair.png) shows the same drawing at 0, 900 and 3000 ms. Read each row from Chrome to the watchOS simulator to the Wear OS emulator. The wink comes from two path animations and a rotation. To repeat just this check, add `smile` to both watch commands and the comparison command.
+
+The [profile 3 report](checks/profile3.csv) covers [the fixtures at b5ba123](https://github.com/solpbc/SMILe/blob/b5ba123f2a7f56442a15ea9bd33d33f28bd2e25e/tools/cases.json) on the watchOS 26.5 Series 11 simulator and Wear OS API 34 round emulator.
 
 The [pose report](checks/report.csv) and [sailboat comparison](checks/voyage-pair.png) use the [profile 2 code](https://github.com/solpbc/SMILe/tree/d6a4de97da6999098c1da33ec06dbda00a4f0e8f) and its [fixture manifest](https://github.com/solpbc/SMILe/blob/d6a4de97da6999098c1da33ec06dbda00a4f0e8f/tools/cases.json). The columns in the image show Chrome, the watchOS 26.5 Series 11 simulator and the Wear OS API 34 round emulator. Run the paired suite above to reproduce the measurements. Each CSV row identifies the drawing, time and platform. The local error column also includes the font samples for inspection. Those samples use the separate font criteria above.
 

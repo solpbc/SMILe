@@ -1,6 +1,6 @@
 # SMILe on the web
 
-[Open the playground](https://solpbc.github.io/SMILe/). Choose Gauge and open Host inputs. Replay the trace, pause and drag the playhead from just before one second to 1.2 seconds. The ring starts, the hand turns and the ring restarts. Each new input takes its place in the trace at the current time. Save the trace and SVG separately before changing drawings.
+[Open the playground](https://solpbc.github.io/SMILe/). Open [the gauge](https://solpbc.github.io/SMILe/#gauge) and select **host inputs**. Replay the trace, pause and drag the playhead from just before one second to 1.2 seconds. The ring starts, the hand turns and the ring restarts. Each new input takes its place in the trace at the current time. Save the trace and SVG separately before changing drawings.
 
 Drop a UTF-8 SVG file or paste its source. The playground reads it in the browser. Strict is the default. Loose can omit effects and whole groups. Check the warnings. Save SVG writes the source in the editor, including unsupported markup. Treat a drawing from someone else as untrusted even after previewing it.
 
@@ -10,14 +10,14 @@ The presets show clipping and pixel dimensions. Fit corners inscribes a square i
 
 ## Build
 
-Use the [project prerequisites](../README.md#try-a-drawing) and a modern browser. From the repository root run
+Use the [project prerequisites](../AGENTS.md#start-here) and a modern browser. From the repository root run
 
 ```sh
 rustup target add wasm32-unknown-unknown
 make web
 ```
 
-Open `target/web/index.html` directly or choose Save playground in the hosted version. The single HTML file includes the engine, examples and licenses. It opens offline with the original examples. It does not save edits. To host the library, serve the whole `target/web` directory over HTTPS or localhost, including LICENSE and NOTICES.txt. Serve JavaScript as a module and Wasm as `application/wasm`.
+Open `target/web/index.html` directly or choose **save playground** in the hosted version. The single HTML file includes the engine, examples and licenses. It opens offline with the original examples. It does not save edits. A fresh clone includes [playground.html](../playground.html) for use without a build. Append a drawing name to the URL, as in [#voyage](https://solpbc.github.io/SMILe/#voyage), to start with a different example. To host the library, serve the whole `target/web` directory over HTTPS or localhost, including LICENSE and NOTICES.txt. Serve JavaScript as a module and Wasm as `application/wasm`.
 
 ## Web component
 

@@ -12,6 +12,15 @@ os.chdir(Path(__file__).resolve().parents[1])
 target = "wasm32-unknown-unknown"
 out = Path("target/web")
 out.mkdir(parents=True, exist_ok=True)
+# Keep local registry and checkout paths out of the public Wasm binary.
+flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+extra = flags.split("\x1f") if flags else os.environ.get("RUSTFLAGS", "").split()
+cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+remaps = [
+    f"--remap-path-prefix={cargo_home}=/cargo",
+    f"--remap-path-prefix={Path.cwd()}=/smile",
+]
+os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(extra + remaps)
 logs = subprocess.check_output(
     [
         "cargo",
@@ -37,6 +46,7 @@ subprocess.run(
     [
         "rustc",
         "web/bridge.rs",
+        *remaps,
         "--crate-type=cdylib",
         "--edition=2024",
         "--target",

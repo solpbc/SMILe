@@ -203,7 +203,7 @@ def check(browser, scene, times):
                     ),
                 }
             )
-            if scene in ("morph", "cutout", "dash-live", "stencil") and y == 1:
+            if scene in ("morph", "cutout", "dash-live", "stencil", "smile") and y == 1:
                 stale = sheet.crop((col * 360, 0, (col + 1) * 360, 360))
                 assert not accepted(*errors(scene, stale, original)), (
                     scene,
@@ -219,13 +219,17 @@ def check(browser, scene, times):
 
 if __name__ == "__main__":
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME"))
+        browser = p.chromium.launch(
+            executable_path=__import__("os").environ.get("CHROME")
+        )
         for scene, times in select(sys.argv[1:]):
             check(browser, scene, times)
         browser.close()
 
     with (dest / "report.csv").open("w", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=report[0].keys(), lineterminator="\n")
+        writer = csv.DictWriter(
+            output, fieldnames=report[0].keys(), lineterminator="\n"
+        )
         writer.writeheader()
         writer.writerows(report)
     for platform in ["apple", "wear"]:

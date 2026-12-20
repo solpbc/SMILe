@@ -137,7 +137,7 @@ def compare(browser, engine, timings):
             try:
                 verify(name, image, ref, mean, local)
                 if last is not None and (
-                    name in ("cutout", "morph", "stencil", "dash-live")
+                    name in ("cutout", "morph", "stencil", "dash-live", "smile")
                     and t == times[1]
                     or name == "gauge"
                     and t == 1090

@@ -92,6 +92,20 @@ Cancel pending callbacks while offscreen. Pause by holding document time constan
 
 ## Rust and C
 
-For Cargo, add `smile = { package = "smile-player", path = "../SMILe" }` under dependencies. [The Rust example](../README.md#drive-the-gauge) uses a shared scene with one mutable player. Keep the scene for as many independent clocks as you need.
+For Cargo, add `smile = { package = "smile-player", path = "../SMILe" }` under dependencies. Create a player for each independent clock. From the SMILe repository root you can use this drawing.
+
+```rust
+use smile::{Change, Input, Scene};
+let svg = std::fs::read_to_string("art/gauge.svg").unwrap();
+let scene = Scene::parse(&svg).unwrap();
+let mut player = scene.player();
+let wake = player.advance(1060, 200., 200., &[
+    Input { at: 1000, id: "ping", change: Change::Begin },
+    Input { at: 1020, id: "hand", change: Change::Rotate(37.) },
+]).unwrap();
+let frame = player.rows();
+```
+
+At 1060 ms the ring has a radius of 8 and the hand points 37° clockwise from noon. A second start at 1070 ms restarts the ring. The hand stays put.
 
 For C, build with `cargo build --locked --release --lib` and link `target/release/libsmile.a` with [smile.h](../smile.h). The [frame contract](profile.md#native-frame) includes group boundaries and borrowed text, paths and pixels. Use matching source and header revisions. Distribute the [license](../LICENSE) and [dependency notices](../NOTICES.txt) with your app.

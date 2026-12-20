@@ -1,41 +1,51 @@
 # SMILe
 
-SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust reads the drawing and calculates each pose. SwiftUI Canvas, Android Canvas and the browser’s Canvas 2D draw it. The app supplies time and can move a gauge needle while an animation pulses at its tip.
+**Play animated SVG on Apple Watch, Wear OS and the web.** One Rust engine reads the SVG and its SMIL animations. Each platform draws the result on its own canvas.
 
-[Open the playground](https://solpbc.github.io/SMILe/) to edit a drawing and replay watch inputs. The browser runs the Rust player in WebAssembly. [Embed the web component or build an offline copy](docs/web.md).
+[![Two smiling faces wink together on a mint Apple Watch and an orange Wear OS watch.](docs/watches.svg)](https://solpbc.github.io/SMILe/#smile)
 
-[Embed the player](docs/embed.md) as a local Swift package, an Android AAR, a Rust crate or a C library. Build both watch packages from source. The player uses system fonts and embedded PNGs. It loads no external resources and runs no scripts.
-
-[![A sailboat under a crescent moon](art/voyage.svg)](art/voyage.svg)
-
-[Voyage](art/voyage.svg) combines a gradient sky, reusable stars, a masked moon and a boat following a curved path. [Dial](art/dial.svg) pairs a moving indicator with an animated stroke. Try a [path morph](art/morph.svg), a [moving stencil](art/stencil.svg) or a [linked clock](art/linked.svg). See [the test manifest](tools/cases.json) for small drawings that isolate each feature.
+**[Open the playground](https://solpbc.github.io/SMILe/#smile)** · [Get the offline file](playground.html) · [Embed the player](#embed-the-player) · [SVG support](#what-plays)
 
 ## Try a drawing
 
-Install Rust 1.88 or later with Cargo, rustfmt and Clippy, plus Make and Python 3.10 or later. From the repository root, run
+Pause [the smile](https://solpbc.github.io/SMILe/#smile) at **0.900 s**. The head tilts, one eye closes and the grin widens. Change `-12` to `12` in both rotation keys. Press play to see the new tilt. [See the SVG](art/smile.svg) or [compare the watch captures](docs/checks/smile-pair.png).
+
+For a drawing that responds to your app, open [the gauge](https://solpbc.github.io/SMILe/#gauge). Move the hand under **host inputs**, start the ring and replay your taps. Or take [the sailboat](https://solpbc.github.io/SMILe/#voyage) apart to see how a curved motion path and a little rotation make it rock.
+
+Open `playground.html` from a clone to work offline. The editor runs locally. Drop in an SVG or paste its source.
+
+## Embed the player
+
+| Target | Build from source | Start here |
+| --- | --- | --- |
+| watchOS | `bash apple/build.sh` | [Swift package and SwiftUI Canvas](docs/embed.md#watchos) |
+| Wear OS | `bash wear/build.sh` | [Android AAR and Canvas](docs/embed.md#wear-os) |
+| Web | `make web` | [Web component](docs/web.md#web-component) or [Canvas 2D](docs/web.md#canvas-adapter) |
+| Rust and C | Local crate or static library | [Drive the gauge from Rust](docs/embed.md#rust-and-c) · [C header](smile.h) |
+
+Your app supplies time in milliseconds. The player tells it [when to draw again](docs/embed.md#scheduling-and-errors), so a still drawing can sleep until the next input.
+
+## What plays
+
+| Area | Supported examples | Outside the watch profile |
+| --- | --- | --- |
+| Drawing | [Paths](art/curves.svg), shapes, symbols, local reuse, transforms | Nested SVG documents |
+| Paint | [Gradients](art/gradient-spin.svg), patterns, opacity, dashes, selected blend modes | Animated gradient stops |
+| Effects | [Clips](art/cutout.svg), masks, stencils, static blur, offset and color matrix | Arbitrary filter graphs |
+| Motion | [Path morphs](art/morph.svg), rotation, scale, motion paths | Unmatched contours, additive tracks |
+| Timing | [Linked starts](art/linked.svg), repeats, easing, manual start and stop | Arbitrary event graphs |
+| Content | [Text runs](art/runs.svg), system fonts, inline styles, embedded PNGs | Stylesheets, web fonts, scripts, external resources |
+
+**Strict** loading stops at the first unsupported feature. **Loose** loading can omit effects or entire groups. Read the [warnings](docs/embed.md#import-options) before using the result.
+
+[Exact support and limits](docs/profile.md) · [SVG 1.1](https://www.w3.org/TR/SVG11/) · [SVG animation](https://www.w3.org/TR/SVG11/animate.html) · [SMIL timing](https://www.w3.org/TR/SMIL3/smil-timing.html)
+
+## Check your SVG
+
+With Rust 1.88 or newer, run this from the repository root.
 
 ```sh
-make install
-cargo run --bin check -- art/*.svg
-make ci
+cargo run --locked --bin check -- art/smile.svg
 ```
 
-The checker reports each scene’s size. Strict mode stops at the first error. Try `cargo run --bin check -- --loose drawing.svg` to keep supported parts and see which details changed. Review those warnings before shipping a drawing. See [import options and theme colors](docs/embed.md#import-options). Open [the harbour](art/harbour.svg) in a browser to see its own clock run. The [gauge](art/gauge.svg) and [trail guide](art/trail.svg) wait for input. [Build and run the watch demos](docs/watches.md) to try a tap.
-
-## Drive the gauge
-
-```rust
-use smile::{Change, Input, Scene};
-let svg = std::fs::read_to_string("art/gauge.svg").unwrap();
-let scene = Scene::parse(&svg).unwrap();
-let mut player = scene.player();
-let wake = player.advance(1060, 200., 200., &[
-    Input { at: 1000, id: "ping", change: Change::Begin },
-    Input { at: 1020, id: "hand", change: Change::Rotate(37.) },
-]).unwrap();
-let frame = player.rows();
-```
-
-At 1060 ms the ring has a radius of 8 and the hand points 37° clockwise from noon. A second start at 1070 ms restarts the ring. The hand stays put.
-
-See the [frame layout and timing rules](docs/profile.md), [contribution guide](CONTRIBUTING.md) and [security contact](SECURITY.md). SMILe uses the [MIT license](LICENSE). See [dependency licenses](NOTICES.txt) when distributing a build.
+[Build and test](AGENTS.md) · [Watch setup](docs/watches.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Dependency notices](NOTICES.txt)
