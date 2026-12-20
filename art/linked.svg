@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <circle cx="56" cy="100" r="22" fill="#66e4c9">
+    <animate id="a" attributeName="r" begin="0;b.end+0.2s" dur=".4s" values="22;42;22"/>
+  </circle>
+  <circle cx="144" cy="100" r="22" fill="#ff9777">
+    <animate id="b" attributeName="r" begin="a.end" dur=".4s" values="22;42;22"/>
+  </circle>
+</svg>

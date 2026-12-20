@@ -287,10 +287,13 @@ fn static_paint_is_shared_and_bounded() {
     }
     for bad in [
         "<rect width='1' height='1' fill='url(#missing)'/>",
-        "<circle r='2' opacity='0.5'><set attributeName='r' to='3' dur='1s'/></circle>",
+        "<circle r='2' opacity='1.1'><set attributeName='r' to='3' dur='1s'/></circle>",
         "<circle r='1' style='mix-blend-mode:multiply'/>",
         "<circle r='1' fill='url(file:///tmp/test)'/>",
-        &"<circle r='10' opacity='0.1'/>".repeat(5),
+        &format!(
+            "<defs><linearGradient id='p'><stop offset='0' stop-color='red'/></linearGradient></defs>{}",
+            "<circle r='10' fill='url(#p)'/>".repeat(5)
+        ),
     ] {
         assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
     }

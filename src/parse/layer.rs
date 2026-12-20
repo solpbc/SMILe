@@ -67,24 +67,42 @@ fn definition(n: Xml, view: [f32; 4], out: &mut String) -> Res<()> {
         }
         copy_attrs(n, out);
         out.push('>');
+        let mut names = std::collections::HashSet::new();
         for c in children {
+            if let Some(input) = c.attribute("in")
+                && !matches!(input, "SourceAlpha" | "SourceGraphic")
+                && !names.contains(input)
+            {
+                return Err(err(c, "unknown filter input"));
+            }
+            if let Some(key) = c.attribute("result")
+                && (key.is_empty()
+                    || key.len() > 63
+                    || !key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                    || key.starts_with("Source")
+                    || !names.insert(key))
+            {
+                return Err(err(c, "invalid filter result"));
+            }
             if c.children().any(|v| v.is_element()) {
                 return Err(err(c, "expected empty primitive"));
             }
             let name = c.tag_name().name();
             match name {
                 "feGaussianBlur" => {
-                    attrs(c, "stdDeviation")?;
+                    attrs(c, "stdDeviation in result")?;
                     number(c, attr(c, "stdDeviation")?, 0., view[2].min(view[3]) * 0.05)?;
                 }
                 "feOffset" => {
-                    attrs(c, "dx dy")?;
+                    attrs(c, "dx dy in result")?;
                     for k in ["dx", "dy"] {
                         number(c, c.attribute(k).unwrap_or("0"), -8192., 8192.)?;
                     }
                 }
                 "feColorMatrix" => {
-                    attrs(c, "type values")?;
+                    attrs(c, "type values in result")?;
                     let v = numbers(c, attr(c, "values")?)?;
                     if c.attribute("type").unwrap_or("matrix") != "matrix"
                         || v.len() != 20
@@ -132,11 +150,23 @@ fn definition(n: Xml, view: [f32; 4], out: &mut String) -> Res<()> {
         attrs(
             n,
             if tag == "linearGradient" {
-                "x1 x2 y1 y2 gradientUnits spreadMethod"
+                "x1 x2 y1 y2 gradientUnits spreadMethod gradientTransform"
             } else {
-                "cx cy r fx fy gradientUnits spreadMethod"
+                "cx cy r fx fy gradientUnits spreadMethod gradientTransform"
             },
         )?;
+        if let Some(v) = n.attribute("gradientTransform") {
+            let m = v.parse::<svgtypes::Transform>().map_err(|e| err(n, e))?;
+            if [m.a, m.b, m.c, m.d]
+                .iter()
+                .any(|x| !x.is_finite() || x.abs() > 8.)
+                || ![m.e, m.f].iter().all(|x| x.abs() <= 8192.)
+                || (m.a * m.d - m.b * m.c).abs() < 1e-5
+                || v.matches('(').count() > 8
+            {
+                return Err(err(n, "gradient transform outside budget"));
+            }
+        }
         let units = n.attribute("gradientUnits").unwrap_or("objectBoundingBox");
         if !one_of(units, "objectBoundingBox userSpaceOnUse")
             || !one_of(
@@ -187,13 +217,13 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
         "line" => "x1 x2 y1 y2",
         "polygon" | "polyline" => "points",
         "path" => "d",
-        "g" if live => "",
+        "g" => "",
         _ => return Err(err(n, "use a static shape in a paint layer")),
     };
     attrs(
         n,
         &format!(
-            "{specific} fill stroke stroke-width opacity fill-opacity stroke-opacity fill-rule style clip-path mask filter"
+            "{specific} fill stroke stroke-width stroke-linecap stroke-linejoin opacity fill-opacity stroke-opacity fill-rule style clip-path mask filter"
         ),
     )?;
     for key in match tag {
@@ -234,6 +264,7 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
                         .ok_or_else(|| err(n, "local paint required"))?;
                     if !n.document().descendants().any(|d| {
                         one_of(d.tag_name().name(), expected)
+                            && !clip::dynamic(d)
                             && d.attribute("id") == Some(id)
                             && d.parent().is_some_and(|p| p.has_tag_name("defs"))
                     }) {
@@ -254,6 +285,9 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
                         )
                     }) => {}
             "style" => return Err(err(n, "use mix-blend-mode inside an isolated group")),
+            "stroke-linecap" if one_of(v, "butt round square") => (),
+            "stroke-linejoin" if one_of(v, "miter round bevel") => (),
+            "stroke-linecap" | "stroke-linejoin" => return Err(err(n, "invalid stroke style")),
             "fill-rule" if one_of(v, "nonzero evenodd") => (),
             "fill-rule" => return Err(err(n, "invalid fill rule")),
             "d" => {
@@ -289,10 +323,10 @@ fn shape(n: Xml, live: bool, out: &mut String) -> Res<()> {
     copy_attrs(n, out);
     out.push('>');
     for c in n.children().filter(Xml::is_element) {
-        if tag != "g" || !one_of(c.tag_name().name(), GEOMETRY) {
+        if tag != "g" || !(one_of(c.tag_name().name(), GEOMETRY) || c.has_tag_name("g")) {
             return Err(err(c, "put animation on a parent outside the paint layer"));
         }
-        shape(c, true, out)?;
+        shape(c, live, out)?;
     }
     write!(out, "</{tag}>").unwrap();
     Ok(())
@@ -323,7 +357,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         .children()
         .filter(|c| c.has_tag_name("defs"))
         .flat_map(|c| c.children())
-        .filter(|c| resource(*c))
+        .filter(|c| resource(*c) && !clip::dynamic(*c))
     {
         definition(d, scene.view, &mut xml)?;
     }
@@ -337,10 +371,10 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
                 format!("#{:06x}", v as u32)
             }
         };
-        if r[16..18] != [0., 0.] || r[19] != 0. || r[22] != 4. {
+        if r[19] + r[20] != 0. || r[22] != 4. {
             return Err(err(n, "unsupported inherited stroke style on layer"));
         }
-        write!(xml,"<g fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-opacity=\"{}\" stroke-width=\"{}\" fill-rule=\"{}\">",ink(r[11]),r[12],ink(r[13]),r[14],r[15],if r[18]==1.{"evenodd"}else{"nonzero"}).unwrap();
+        write!(xml,"<g stroke-linecap=\"{}\" stroke-linejoin=\"{}\" fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-opacity=\"{}\" stroke-width=\"{}\" fill-rule=\"{}\">",["butt","round","square"][r[16] as usize],["miter","round","bevel"][r[17] as usize],ink(r[11]),r[12],ink(r[13]),r[14],r[15],if r[18]==1.{"evenodd"}else{"nonzero"}).unwrap();
     }
     shape(n, true, &mut xml)?;
     if parent.is_some() {

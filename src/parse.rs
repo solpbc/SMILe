@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 use super::*;
+mod clip;
 mod content;
+mod import;
 mod layer;
+mod schedule;
 use roxmltree::Node as Xml;
 type Res<T> = Result<T, String>;
 fn err(n: Xml, msg: impl std::fmt::Display) -> String {
@@ -67,10 +70,10 @@ fn clock(n: Xml, s: &str) -> Res<i64> {
     let (v, m) = if let Some(v) = s.strip_suffix("ms") {
         (v, 1)
     } else {
-        (s.strip_suffix('s').ok_or_else(fail)?, 1000)
+        (s.strip_suffix('s').unwrap_or(s), 1000)
     };
     let (whole, frac) = v.split_once('.').unwrap_or((v, ""));
-    if whole.is_empty()
+    if (whole.is_empty() && frac.is_empty())
         || v.ends_with('.')
         || !whole
             .bytes()
@@ -80,7 +83,11 @@ fn clock(n: Xml, s: &str) -> Res<i64> {
     {
         return Err(fail());
     }
-    let sec = whole.parse::<u32>().map_err(|_| fail())?;
+    let sec = if whole.is_empty() {
+        0
+    } else {
+        whole.parse::<u32>().map_err(|_| fail())?
+    };
     let mut ms = i64::from(sec) * m;
     for (d, f) in frac.bytes().zip([100, 10, 1]) {
         ms += i64::from(d - b'0') * f
@@ -155,7 +162,34 @@ fn distances(n: Xml, v: &[Value], motion: bool) -> Res<Vec<f64>> {
 
 fn motion_path(n: Xml) -> Res<Vec<Value>> {
     use kurbo::PathEl;
-    let d = attr(n, "path")?;
+    let d = if let Some(m) = n.children().find(Xml::is_element) {
+        if !m.has_tag_name("mpath")
+            || n.children().filter(Xml::is_element).count() != 1
+            || m.children().any(|v| v.is_element())
+            || n.has_attribute("path")
+        {
+            return Err(err(m, "expected one local mpath or a path attribute"));
+        }
+        attrs(m, "href")?;
+        let id = attr(m, "href")?
+            .strip_prefix('#')
+            .ok_or_else(|| err(m, "local motion path required"))?;
+        let target = n
+            .document()
+            .descendants()
+            .find(|v| v.has_tag_name("path") && v.attribute("id") == Some(id))
+            .ok_or_else(|| err(m, "missing motion path"))?;
+        if target.has_attribute("transform")
+            || target.children().any(|v| v.is_element())
+            || target.ancestors().any(|v| v == n)
+            || n.ancestors().any(|v| v == target)
+        {
+            return Err(err(m, "use a separate static untransformed motion path"));
+        }
+        attr(target, "d")?
+    } else {
+        attr(n, "path")?
+    };
     path(n, d)?;
     let p = kurbo::BezPath::from_svg(d).map_err(|e| err(n, e))?;
     let mut points = Vec::<Value>::new();
@@ -206,7 +240,18 @@ fn motion_path(n: Xml) -> Res<Vec<Value>> {
     Ok(points)
 }
 
-fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
+fn track(
+    n: Xml,
+    i: usize,
+    kind: u8,
+    row: &Row,
+    base_path: &[f32],
+    state: &mut Import,
+) -> Res<Option<Track>> {
+    let mut skip = |reason: &str| {
+        state.warn(n, format!("omitted animation ({reason})"))?;
+        Ok(None)
+    };
     let tag = n.tag_name().name();
     let set = tag == "set";
     let transform = tag == "animateTransform";
@@ -224,7 +269,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         keys.push_str(" type")
     }
     attrs(n, &keys)?;
-    if n.children().any(|c| c.is_element()) {
+    if !motion && n.children().any(|c| c.is_element()) {
         return Err(err(n, "animation must be empty"));
     }
     let name = if motion {
@@ -244,13 +289,19 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         ("fill-opacity", 1..=4) => (12, 0., 1.),
         ("stroke-opacity", 1..=4) => (14, 0., 1.),
         ("stroke-width", 1..=4) => (15, 0., 256.),
+        ("d", 2) if n.parent().is_some_and(|p| p.has_tag_name("path")) => (23, 0., 0.),
+        ("stroke-dasharray", 1..=4) => (19, 0., 8192.),
         ("stroke-dashoffset", 1..=4) => (21, -8192., 8192.),
-        _ => return Err(err(n, "unsupported animation target")),
+        _ => return skip("unsupported animation target"),
     };
     if transform && slot != 0 {
         return Err(err(n, "animateTransform requires group transform"));
     }
-    let target = if motion {
+    let mut target = if slot == 23 {
+        Target::Path(vec![])
+    } else if slot == 19 {
+        Target::Dash
+    } else if motion {
         Target::Motion
     } else if transform {
         match attr(n, "type")? {
@@ -259,47 +310,64 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
             "rotate" => Target::Rotate,
             "scale" => Target::Scale,
             "translate" => Target::Translate,
-            _ => return Err(err(n, "expected rotate, translate or scale")),
+            _ => return skip("expected rotate, translate or scale"),
         }
     } else if slot == 11 || slot == 13 {
         Target::Color
     } else {
         Target::Number
     };
-    let dur = clock(n, attr(n, "dur")?)?;
+    let dur = if set && matches!(n.attribute("dur"), None | Some("indefinite")) {
+        if n.has_attribute("repeatCount") {
+            return Err(err(n, "indefinite set cannot repeat"));
+        }
+        FOREVER
+    } else {
+        clock(n, attr(n, "dur")?)?
+    };
     if dur == 0 {
         return Err(err(n, "duration must be positive"));
     }
-    let begin = match n.attribute("begin").unwrap_or("0s") {
-        "indefinite" if n.attribute("id").is_some() => None,
-        s if s.starts_with('-') => Some(-clock(n, &s[1..])?),
-        s => Some(clock(n, s)?),
+    let (begin, link) = match schedule::parse(n) {
+        Ok(pair) => pair,
+        Err(e) => return skip(&e),
     };
+    if link.is_some()
+        && (n.has_attribute("end") || n.attribute("restart").is_some_and(|s| s != "always"))
+    {
+        return Err(err(
+            n,
+            "linked clocks require default restart and no end attribute",
+        ));
+    }
     let (span, active_span) = interval(n, dur, begin)?;
     let freeze = match n.attribute("fill").unwrap_or("remove") {
         "remove" => false,
         "freeze" => true,
-        _ => return Err(err(n, "use remove or freeze")),
+        _ => return skip("use remove or freeze"),
     };
     let restart = match n.attribute("restart").unwrap_or("always") {
         "never" => Restart::Never,
         "whenNotActive" => Restart::Inactive,
         "always" => Restart::Always,
-        _ => return Err(err(n, "invalid restart")),
+        _ => return skip("invalid restart"),
     };
     let paced = n.attribute("calcMode") == Some("paced") || motion;
     if paced
         && (n.has_attribute("keyTimes")
             || n.has_attribute("keySplines")
-            || matches!(target, Target::Rotate | Target::SkewX | Target::SkewY))
+            || matches!(
+                target,
+                Target::Path(_) | Target::Rotate | Target::SkewX | Target::SkewY
+            ))
     {
-        return Err(err(n, "paced needs distance values without explicit times"));
+        return skip("paced needs distance values without explicit times");
     }
     if motion
         && (n.attribute("calcMode").unwrap_or("paced") != "paced"
             || n.parent().unwrap().has_attribute("transform"))
     {
-        return Err(err(n, "put paced motion on an untransformed target"));
+        return skip("put paced motion on an untransformed target");
     }
     let mode = if set {
         Mode::Discrete
@@ -308,7 +376,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
             "linear" | "paced" => Mode::Linear,
             "discrete" => Mode::Discrete,
             "spline" => Mode::Spline,
-            _ => return Err(err(n, "expected linear, discrete or spline")),
+            _ => return skip("expected linear, discrete or spline"),
         }
     };
     let mut values = if motion { motion_path(n)? } else { vec![] };
@@ -318,17 +386,55 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
             n.attribute("from"),
             n.attribute("to"),
         ) {
-            (Some(s), None, None) => s.split(';').collect::<Vec<_>>(),
+            (Some(s), _, _) => s
+                .trim()
+                .strip_suffix(';')
+                .unwrap_or(s)
+                .split(';')
+                .collect::<Vec<_>>(),
             (None, Some(a), Some(b)) => vec![a, b],
             (None, None, Some(b)) if set => vec![b],
-            _ => return Err(err(n, "use values, from and to, or set with to")),
+            (None, None, Some(b)) if !transform => {
+                let v = row[slot];
+                let start = match &mut target {
+                    Target::Number => [v, 0., 0.],
+                    Target::Color if v >= 0. => {
+                        let c = v as i32;
+                        [(c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
+                    }
+                    Target::Path(frames) => {
+                        frames.push(base_path.to_vec());
+                        [0.; 3]
+                    }
+                    Target::Dash if row[19] + row[20] > 0. => [row[19], row[20], 0.],
+                    _ => return skip("missing numeric base for to"),
+                };
+                values.push(start);
+                vec![b]
+            }
+            _ => return skip("use values, from and to, or set with to"),
         };
-        if (!set && parts.len() < 2) || parts.len() > 64 {
+        if (!set && parts.len() + values.len() < 2) || parts.len() > 64 {
             return Err(err(n, "use 2..64 values"));
         }
 
         for s in parts {
             let value = match target {
+                Target::Path(ref mut frames) => {
+                    let next = path(n, s.trim())?;
+                    if (frames.len() + 1) * next.len() > 16384 {
+                        return Err(err(n, "budget: over 16384 morph words"));
+                    }
+                    if !compatible(base_path, &next) {
+                        return skip("expected matching path commands");
+                    }
+                    frames.push(next);
+                    [(frames.len() - 1) as f32, 0., 0.]
+                }
+                Target::Dash => {
+                    let [a, b] = dash(n, s)?;
+                    [a, b, 0.]
+                }
                 Target::Number => [number(n, s, min, max)?, 0., 0.],
                 Target::Color => {
                     let c = paint(n, s.trim())? as i32;
@@ -369,7 +475,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
             || (mode != Mode::Discrete && times[len - 1] != 1.)
             || times.windows(2).any(|w| w[0] >= w[1])
         {
-            return Err(err(n, "keyTimes must increase from zero and match values"));
+            return skip("keyTimes must increase from zero and match values");
         }
         times
     } else {
@@ -394,7 +500,7 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
     } else if n.has_attribute("keySplines") {
         return Err(err(n, "keySplines needs spline mode"));
     }
-    Ok(Track {
+    Ok(Some(Track {
         mode,
         restart,
         target,
@@ -404,12 +510,15 @@ fn track(n: Xml, i: usize, kind: u8) -> Res<Track> {
         node: i,
         slot,
         begin,
+        link,
+        location: err(n, ""),
+        period: None,
         dur,
         span,
         active_span,
         freeze,
         values,
-    })
+    }))
 }
 // Validate before the simplifying iterator allocates cubics or skips closes.
 fn check_path(n: Xml, d: &str) -> Res<()> {
@@ -506,6 +615,27 @@ fn path(n: Xml, d: &str) -> Res<Vec<f32>> {
     }
     Ok(p)
 }
+fn compatible(a: &[f32], b: &[f32]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += [3, 3, 7, 5, 1][a[i] as usize];
+    }
+    true
+}
+fn dash(n: Xml, s: &str) -> Res<[f32; 2]> {
+    let x = numbers(n, s)?;
+    match x.as_slice() {
+        [a] if *a >= 1. => Ok([*a, *a]),
+        [a, b] if *a >= 0. && *b >= 0. && a + b >= 1. => Ok([*a, *b]),
+        _ => Err(err(n, "expected nonnegative dash pair with sum at least 1")),
+    }
+}
 fn view_box(root: Xml) -> Res<([f32; 4], svgtypes::AspectRatio)> {
     let view: [f32; 4] = numbers(root, attr(root, "viewBox")?)?
         .try_into()
@@ -545,11 +675,35 @@ impl Scene {
         if depth > 12 || self.nodes.len() >= 256 {
             return Err(err(n, "budget: reduce nesting or marks"));
         }
+        for key in ["mask", "clip-path"] {
+            if let Some(id) = n
+                .attribute(key)
+                .and_then(|v| v.strip_prefix("url(#"))
+                .and_then(|v| v.strip_suffix(')'))
+                && self.import.skipped.contains(id)
+            {
+                return self
+                    .import
+                    .warn(n, format!("omitted content with unavailable {key} #{id}"));
+            }
+        }
         if matches!(n.tag_name().name(), "text" | "image") {
             return content::compile(self, n, parent);
         }
+        if let Some(def) = clip::lookup(n)? {
+            if clip::stencil(def) {
+                return self.draw_stencil(n, parent, depth, def);
+            }
+            return self.clipped(n, parent, depth, def);
+        }
         if layer::needed(n) {
             return layer::compile(self, n, parent);
+        }
+        self.vector(n, parent, depth, false)
+    }
+    fn vector(&mut self, n: Xml, parent: Option<usize>, depth: usize, clipped: bool) -> Res<()> {
+        if depth > 12 || self.nodes.len() >= 256 {
+            return Err(err(n, "budget: reduce marks or nesting"));
         }
         let mut row = [0.; 24];
         row[..6].copy_from_slice(&ID);
@@ -557,13 +711,16 @@ impl Scene {
         let mut p = vec![];
         let coord = |k: &str| number(n, n.attribute(k).unwrap_or("0"), -8192., 8192.);
         let (kind, extra) = match n.tag_name().name() {
-            "g" => (0, "opacity"),
+            "g" => (
+                0,
+                "opacity font-family font-size font-style font-weight text-anchor",
+            ),
             "use" => (0, "x y href width height"),
             "symbol" if in_defs(n) => (0, "viewBox preserveAspectRatio"),
             "circle" => {
                 row[7] = coord("cx")?;
                 row[8] = coord("cy")?;
-                row[9] = number(n, attr(n, "r")?, 0., 8192.)?;
+                row[9] = number(n, n.attribute("r").unwrap_or("0"), 0., 8192.)?;
                 (1, "cx cy r")
             }
             "ellipse" => {
@@ -612,10 +769,11 @@ impl Scene {
             _ => return Err(err(n, "unsupported element, convert to a path")),
         };
         row[6] = kind as f32;
+        let effect = if clipped { "clip-path mask" } else { "" };
         attrs(
             n,
             &format!(
-                "{extra} transform fill stroke fill-opacity stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit fill-rule stroke-dasharray stroke-dashoffset"
+                "{extra} {effect} transform fill stroke fill-opacity stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit fill-rule stroke-dasharray stroke-dashoffset"
             ),
         )?;
         if let Some(i) = parent {
@@ -661,11 +819,7 @@ impl Scene {
             if v == "none" {
                 row[19..21].fill(0.)
             } else {
-                let dash = numbers(n, v)?;
-                if dash.len() != 2 || dash.iter().any(|x| *x < 1.) {
-                    return Err(err(n, "expected dash and gap of at least 1"));
-                }
-                row[19..21].copy_from_slice(&dash)
+                row[19..21].copy_from_slice(&dash(n, v)?)
             }
         }
         if let Some(s) = n.attribute("transform") {
@@ -766,12 +920,20 @@ impl Scene {
                 c.tag_name().name(),
                 "animate" | "animateTransform" | "animateMotion" | "set"
             ) {
-                let t = track(c, i, kind)?;
+                let Some(t) = track(c, i, kind, &row, &self.nodes[i].path, &mut self.import)?
+                else {
+                    continue;
+                };
+                if matches!(t.target, Target::Path(_)) {
+                    self.nodes[i].base[23] = 1.;
+                }
                 if self.tracks.len() >= 128 {
                     return Err(err(c, "budget: over 128 tracks"));
                 }
                 if self.tracks.iter().any(|o| o.node == i && o.slot == t.slot) {
-                    return Err(err(c, "multiple writers"));
+                    self.import
+                        .warn(c, "skipped conflicting animation (multiple writers)")?;
+                    continue;
                 }
                 self.tracks.push(t)
             } else if kind == 0 {
@@ -786,7 +948,7 @@ impl Scene {
         Ok(())
     }
 }
-pub fn compile(xml: &str) -> Res<Scene> {
+pub fn compile(xml: &str, options: Options) -> Res<Scene> {
     if xml.len() > 65536 {
         return Err("budget: SVG exceeds 65536 bytes".into());
     }
@@ -801,18 +963,28 @@ pub fn compile(xml: &str) -> Res<Scene> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let expanded = content::inline(&doc)?;
+    let mut import = Import {
+        loose: options.mode == LoadMode::Loose,
+        ..Default::default()
+    };
+    import::preflight(&doc)?;
+    let expanded = content::inline(&doc, &mut import)?;
     let styled = expanded
         .as_deref()
         .map(roxmltree::Document::parse)
         .transpose()
         .map_err(|e| e.to_string())?;
     let doc = styled.as_ref().unwrap_or(&doc);
+
+    let prepared = import::prepare(doc, options, &mut import)?;
+    let doc = roxmltree::Document::parse(&prepared).map_err(|e| e.to_string())?;
     let mut ids = std::collections::HashSet::new();
     for n in doc.descendants() {
         if n.is_pi()
             || (n.is_text()
-                && !n.parent().is_some_and(|p| p.has_tag_name("text"))
+                && !n
+                    .parent()
+                    .is_some_and(|p| p.has_tag_name("text") || p.has_tag_name("tspan"))
                 && !n.text().unwrap().trim().is_empty())
         {
             return Err(err(n, "remove text and processing instructions"));
@@ -841,6 +1013,7 @@ pub fn compile(xml: &str) -> Res<Scene> {
     attrs(root, "viewBox preserveAspectRatio")?;
     let (view, ratio) = view_box(root)?;
     let mut scene = Scene {
+        import,
         view,
         ratio,
         nodes: vec![],
@@ -851,7 +1024,30 @@ pub fn compile(xml: &str) -> Res<Scene> {
             attrs(n, "")?;
             for c in n.descendants().skip(1).filter(Xml::is_element) {
                 if c.parent() == Some(n) && layer::resource(c) {
-                    layer::validate(c, view)?;
+                    if clip::dynamic(c) {
+                        let mut check = Scene {
+                            view,
+                            ratio,
+                            nodes: vec![],
+                            tracks: vec![],
+                            import: Import::default(),
+                        };
+                        check.import.loose = scene.import.loose;
+                        if clip::stencil(c) {
+                            clip::check_stencil(c)?;
+                            check.stencil_nodes(c, None, 1, 0.)?;
+                        } else {
+                            check.visit(clip::shape(c)?, None, 1)?;
+                        }
+                        if !check.import.warnings.is_empty() {
+                            for w in check.import.warnings {
+                                scene.import.record(w)?;
+                            }
+                            scene.import.skipped.insert(attr(c, "id")?.to_owned());
+                        }
+                    } else {
+                        layer::validate(c, view)?;
+                    }
                     continue;
                 }
                 if c.ancestors().skip(1).any(layer::resource) {
@@ -877,6 +1073,7 @@ pub fn compile(xml: &str) -> Res<Scene> {
             }
             // Validate unused definitions with exactly the live shape rules.
             let mut validation = Scene {
+                import: Import::default(),
                 view,
                 ratio,
                 nodes: vec![],
@@ -893,10 +1090,25 @@ pub fn compile(xml: &str) -> Res<Scene> {
             scene.visit(n, None, 1)?
         }
     }
-    if scene.nodes.is_empty() {
+    if scene.nodes.is_empty()
+        || (scene.import.loose
+            && !scene
+                .nodes
+                .iter()
+                .any(|n| matches!(n.base[6] as i32, 1..=6)))
+    {
         return Err(err(root, "empty drawing"));
     }
-    if scene.cost().2 > 16384 {
+    schedule::resolve(&mut scene)?;
+    let words: usize = scene
+        .tracks
+        .iter()
+        .map(|t| match &t.target {
+            Target::Path(frames) => frames.iter().map(Vec::len).sum(),
+            _ => 0,
+        })
+        .sum();
+    if words > 16384 || scene.cost().2 > 16384 {
         return Err(err(root, "budget: simplify paths"));
     }
     // Bound the product of the infinity norms of all ancestor linear

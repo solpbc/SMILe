@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <path id="route" d="M30 150Q100 0 170 150" fill="none" stroke="#509ad8" stroke-width="6"/>
+  <path d="M20 0L-18 14L-13 0L-18 -14Z" fill="#ffe685">
+    <animateMotion dur="1s" rotate="auto">
+      <mpath href="#route"/>
+    </animateMotion>
+  </path>
+</svg>

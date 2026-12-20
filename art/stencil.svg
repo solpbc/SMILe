@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs><mask id="wave">
+    <g fill="#fff">
+      <path d="M30 100Q100 0 170 100V164H30Z">
+        <animate attributeName="d" values="M30 100Q100 0 170 100V164H30Z;M30 100Q100 170 170 100V164H30Z;M30 100Q100 0 170 100V164H30Z" dur="2s" repeatCount="indefinite"/>
+      </path>
+    </g>
+    <circle cx="100" cy="138" r="25" fill="#000" opacity="0">
+      <animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite"/>
+    </circle>
+    <rect x="45" y="110" width="12" height="36" fill="#000"/>
+  </mask></defs>
+  <circle cx="100" cy="100" r="86" fill="#403363"/>
+  <path d="M0 0H200V200H0Z" mask="url(#wave)" fill="#95f6cf"/>
+</svg>

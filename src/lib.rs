@@ -46,6 +46,8 @@ enum Restart {
     Never,
 }
 enum Target {
+    Path(Vec<Vec<f32>>),
+    Dash,
     Number,
     Color,
     Rotate,
@@ -84,6 +86,9 @@ struct Track {
     node: usize,
     slot: usize,
     begin: Option<i64>,
+    link: Option<(String, bool, i64)>,
+    location: String,
+    period: Option<i64>,
     dur: i64,
     span: i64,
     active_span: i64,
@@ -119,8 +124,21 @@ impl Track {
             a + (self.values[i + 1][j] - a) * t as f32
         }))
     }
-    fn apply(&self, r: &mut Row, v: Value) {
+    fn apply(&self, r: &mut Row, path: &mut [f32], v: Value) {
         let m = match self.target {
+            Target::Path(ref frames) => {
+                let a = (v[0] as usize).min(frames.len() - 1);
+                let b = (a + 1).min(frames.len() - 1);
+                let t = v[0].fract();
+                for ((out, x), y) in path.iter_mut().zip(&frames[a]).zip(&frames[b]) {
+                    *out = x + (y - x) * t;
+                }
+                return;
+            }
+            Target::Dash => {
+                r[19..21].copy_from_slice(&v[..2]);
+                return;
+            }
             Target::Number => {
                 r[self.slot] = v[0];
                 return;
@@ -201,7 +219,27 @@ fn fit([x, y, w, h]: [f32; 4], width: f32, height: f32, ratio: svgtypes::AspectR
     ]
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LoadMode {
+    #[default]
+    Strict,
+    Loose,
+}
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    pub mode: LoadMode,
+    pub color: u32,
+}
+#[derive(Default)]
+struct Import {
+    loose: bool,
+    skipped: std::collections::HashSet<String>,
+    warnings: Vec<String>,
+    title: String,
+    description: String,
+}
 pub struct Scene {
+    import: Import,
     ratio: svgtypes::AspectRatio,
     view: [f32; 4],
     nodes: Vec<Node>,
@@ -245,18 +283,54 @@ pub struct Player {
     scene: Arc<Scene>,
     base: Vec<Row>,
     frame: Vec<Row>,
+    paths: Vec<Vec<f32>>,
     starts: Vec<Option<i64>>,
     stops: Vec<Option<i64>>,
     now: i64,
 }
 impl Scene {
     pub fn parse(xml: &str) -> Result<Arc<Self>, String> {
-        parse::compile(xml).map(Arc::new)
+        Self::parse_with(xml, Options::default())
+    }
+    pub fn parse_with(xml: &str, options: Options) -> Result<Arc<Self>, String> {
+        // Recovery cannot degrade a drawing already in the strict profile.
+        if options.mode == LoadMode::Loose
+            && let Ok(scene) = parse::compile(
+                xml,
+                Options {
+                    mode: LoadMode::Strict,
+                    ..options
+                },
+            )
+        {
+            return Ok(Arc::new(scene));
+        }
+        parse::compile(xml, options).map(Arc::new)
+    }
+    pub fn warnings(&self) -> &[String] {
+        &self.import.warnings
+    }
+    pub fn title(&self) -> &str {
+        &self.import.title
+    }
+    pub fn description(&self) -> &str {
+        &self.import.description
     }
     pub fn player(self: &Arc<Self>) -> Player {
         let base: Vec<_> = self.nodes.iter().map(|n| n.base).collect();
         Player {
             scene: self.clone(),
+            paths: self
+                .nodes
+                .iter()
+                .map(|n| {
+                    if n.base[6] == 2. && n.base[23] == 1. {
+                        n.path.clone()
+                    } else {
+                        vec![]
+                    }
+                })
+                .collect(),
             frame: base.clone(),
             base,
             stops: vec![None; self.tracks.len()],
@@ -296,8 +370,22 @@ impl Player {
         for (s, t) in self.starts.iter_mut().zip(&self.scene.tracks) {
             *s = t.begin
         }
+        for (path, n) in self.paths.iter_mut().zip(&self.scene.nodes) {
+            if !path.is_empty() {
+                path.copy_from_slice(&n.path)
+            }
+        }
+        self.frame.copy_from_slice(&self.base);
         self.stops.fill(None);
         self.now = 0
+    }
+    pub fn path(&self, index: usize) -> Option<&[f32]> {
+        let p = self.paths.get(index)?;
+        if p.is_empty() {
+            self.scene.path(index)
+        } else {
+            Some(p)
+        }
     }
     pub fn rows(&self) -> &[Row] {
         &self.frame
@@ -423,13 +511,25 @@ impl Player {
         let mut wake = Wake::Idle;
         for ((t, start), stop) in self.scene.tracks.iter().zip(&self.starts).zip(&self.stops) {
             let Some(start) = *start else { continue };
-            let age = time - start;
+            let mut age = time - start;
+            if age >= 0
+                && let Some(period) = t.period
+            {
+                age %= period;
+                let next = time + period - age;
+                if wake == Wake::Idle || matches!(wake,Wake::At(before) if next<before) {
+                    wake = Wake::At(next);
+                }
+            }
+            if matches!(t.target, Target::Path(_)) {
+                self.paths[t.node].copy_from_slice(&self.scene.nodes[t.node].path);
+            }
             if let Some(last) = *stop {
                 if t.freeze
                     && last > 0
                     && let Some(value) = t.eval(last, t.span.min(last))
                 {
-                    t.apply(&mut self.frame[t.node], value)
+                    t.apply(&mut self.frame[t.node], &mut self.paths[t.node], value)
                 }
                 continue;
             }
@@ -444,7 +544,7 @@ impl Player {
             if age >= 0
                 && let Some(value) = t.eval(age, t.span)
             {
-                t.apply(&mut self.frame[t.node], value)
+                t.apply(&mut self.frame[t.node], &mut self.paths[t.node], value)
             }
         }
         let viewport = fit(self.scene.view, width, height, self.scene.ratio);

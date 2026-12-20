@@ -54,11 +54,12 @@ Each `*-pair.png` shows the browser, Apple Watch and Wear OS from left to right.
 - The mean absolute RGB error over the 360-pixel square must stay below 8 on a 0 to 255 scale. For vectors and images, the worst tile must stay below 20 after area reduction to 60 pixels and division into a 10 by 10 grid. Gauge, trail and harbour use a 44-pixel probe instead.
 - The fonts group uses system typefaces. Along with whole-frame error, it checks the edges of the text within 15 pixels horizontally and 6 vertically, ink coverage within 72% to 140% of the reference and median bright ink color within 12 levels per channel.
 - Controls substitute a blank drawing, a stale gauge pose, missing effects and omitted host input. Each substitution must fail its comparison.
+- The square fixture uses the inscribed area on the round emulator. The export fixture renders at its intrinsic size in Chrome before comparison. The dynamic checks substitute earlier frames for a changing dash, morph, clip and stencil.
 - A pose run measures construction, first draw and 24 further draws at the same time. The repeated draw p95 must stay under 33.3 ms. The CSV also includes p99, maximum and p95 callback spacing. Short runs catch large regressions. Use longer live runs for pacing decisions.
 
 ## Live playback
 
-Run `python3 tools/measure.py apple "$UDID" voyage eclipse` or `python3 tools/measure.py wear "$SERIAL" voyage eclipse` to repeat the live portion. The probe checks idle and restart after three simulated taps. The benchmark compares cached and rebuilt paths on harbour, then runs the extra scenes. Each run forces 180 draw callbacks 16 ms apart in document time. The script measures process CPU, callback intervals and time spent sampling and issuing draw commands. Apple reports peak resident bytes. Android reports proportional memory in KiB and managed bytes allocated during the run. Display presentation and battery use require separate measurements on hardware.
+Run `python3 tools/measure.py apple "$UDID" voyage eclipse linked morph cutout stencil runs dash-live gradient-spin` or `python3 tools/measure.py wear "$SERIAL" voyage eclipse linked morph cutout stencil runs dash-live gradient-spin` to repeat the live portion. The probe checks idle and restart after three simulated taps. The benchmark compares cached and rebuilt paths on harbour, then runs the extra scenes. Each run forces 180 draw callbacks 16 ms apart in document time. The script measures process CPU, callback intervals and time spent sampling and issuing draw commands. Apple reports peak resident bytes. Android reports proportional memory in KiB and managed bytes allocated during the run. Display presentation and battery use require separate measurements on hardware.
 
 To return to live input, launch the installed demo without arguments. Tap the gauge to turn the hand and start the ring. Tap again while the ring is growing to restart it.
 
@@ -68,6 +69,8 @@ adb -s "$SERIAL" shell am start -S -n org.solpbc.smile/.Demo
 ```
 
 ## Example run
+
+The [profile 3 report](checks/profile3.csv) covers [the current fixtures](../tools/cases.json) on the watchOS 26.5 Series 11 simulator and Wear OS API 34 round emulator.
 
 The [pose report](checks/report.csv) and [sailboat comparison](checks/voyage-pair.png) use the [profile 2 code](https://github.com/solpbc/SMILe/tree/d6a4de97da6999098c1da33ec06dbda00a4f0e8f) and its [fixture manifest](https://github.com/solpbc/SMILe/blob/d6a4de97da6999098c1da33ec06dbda00a4f0e8f/tools/cases.json). The columns in the image show Chrome, the watchOS 26.5 Series 11 simulator and the Wear OS API 34 round emulator. Run the paired suite above to reproduce the measurements. Each CSV row identifies the drawing, time and platform. The local error column also includes the font samples for inspection. Those samples use the separate font criteria above.
 

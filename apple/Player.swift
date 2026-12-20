@@ -15,10 +15,20 @@ public final class Player {
   private let layers: [Image?]
   private let paths: [Path?]
 
-  public init(_ data: Data) throws {
+  public enum LoadMode { case strict, loose }
+  public let title: String
+  public let description: String
+  public let warnings: String
+
+  public static func squareSide(_ size: CGSize, inset: CGFloat = 0, round: Bool) -> CGFloat {
+    let side = max(0, min(size.width, size.height) - 2 * max(0, inset))
+    return floor(round ? side / sqrt(2) : side)
+  }
+  public init(_ data: Data, mode: LoadMode = .strict, color: UInt32 = 0) throws {
     guard data.count <= 65536,
       let h = data.withUnsafeBytes({
-        smile_open($0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count))
+        smile_open_with($0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count),
+          mode == .strict ? 0 : 1, color)
       })
     else { throw Failure(reason: "Expected up to 65536 bytes") }
     let message = String(cString: smile_error(h))
@@ -26,6 +36,14 @@ public final class Player {
       smile_close(h)
       throw Failure(reason: message)
     }
+    func field(_ key: UInt32) -> String {
+      var size: UInt32 = 0
+      guard let p = smile_info(h, key, &size) else { return "" }
+      return String(decoding: UnsafeBufferPointer(start: p, count: Int(size)), as: UTF8.self)
+    }
+    title = field(0)
+    description = field(1)
+    warnings = field(2)
     handle = h
     var count: UInt32 = 0
     let rows = smile_span(h, -1, &count)!
@@ -107,7 +125,27 @@ public final class Player {
         next += 1
         let row = rows.advanced(by: index * 24)
         func f(_ i: Int) -> CGFloat { CGFloat(row[i]) }
-        if row[6] == 0 {
+        if row[6] == 7 || row[6] == 8 || row[6] == 9 {
+          let end = Int(row[23])
+          let circle = row[6] == 8
+          let r = f(9)
+          if r > 0 && (circle || f(10) > 0) {
+            let cut = circle
+              ? Path(ellipseIn: CGRect(x: f(7)-r, y: f(8)-r, width: 2*r, height: 2*r))
+              : Path(CGRect(x: f(7), y: f(8), width: r, height: f(10)))
+            var group = context
+            group.clip(to: cut.applying(
+              CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5))))
+            if row[6] == 9 {
+              group.drawLayer { child in render(child, next..<end) }
+            } else {
+              render(group, next..<end)
+            }
+          }
+          next = end
+          continue
+        }
+        if row[6] == 0 || row[6] == 10 {
           var group = context
           if row[9] > 0 {
             let box = CGRect(x: 0, y: 0, width: f(9), height: f(10))
@@ -116,7 +154,8 @@ public final class Player {
                 CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5))))
           }
           let end = Int(row[23])
-          if row[7] < 1 {
+          if row[6] == 10 { group.blendMode = .destinationOut }
+          if row[7] < 1 || row[6] == 10 {
             group.opacity = Double(row[7])
             group.drawLayer { child in render(child, next..<end) }
           } else {
@@ -147,7 +186,7 @@ public final class Player {
           continue
         }
         let path: Path
-        if let cached = (rebuildPaths && row[6] == 2 ? Self.path(handle, index) : paths[index]) {
+        if let cached = ((rebuildPaths || row[23] == 1) && row[6] == 2 ? Self.path(handle, index) : paths[index]) {
           path = cached
         } else if r == 0 || b == 0 {
           continue
@@ -159,23 +198,25 @@ public final class Player {
           path = Path(ellipseIn: CGRect(x: x - r, y: y - b, width: r * 2, height: b * 2))
         }
         func ink(_ i: Int) -> GraphicsContext.Shading {
-          let rgb = Int(row[i])
+          let rgb = max(0, Int(row[i]))
           return .color(
             Color(
               .sRGB, red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255,
               blue: Double(rgb & 255) / 255, opacity: Double(row[i + 1])))
         }
-        if row[11] >= 0 && row[12] > 0 {
+        if row[11] != -1 && row[12] > 0 {
+          c.blendMode = row[11] == -2 ? .destinationOut : .normal
           c.fill(path, with: ink(11), style: FillStyle(eoFill: row[18] == 1))
         }
-        if row[13] >= 0 && row[14] > 0 && row[15] > 0 {
+        if row[13] != -1 && row[14] > 0 && row[15] > 0 {
+          c.blendMode = row[13] == -2 ? .destinationOut : .normal
           c.stroke(
             path, with: ink(13),
             style: StrokeStyle(
               lineWidth: f(15),
               lineCap: [.butt, .round, .square][Int(row[16])],
               lineJoin: [.miter, .round, .bevel][Int(row[17])],
-              miterLimit: f(22), dash: row[19] > 0 ? [f(19), f(20)] : [], dashPhase: f(21)))
+              miterLimit: f(22), dash: row[19] + row[20] > 0 ? [f(19), f(20)] : [], dashPhase: f(21)))
         }
       }
     }

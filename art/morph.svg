@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <path d="M20 160Q100 80 180 160Z" fill="#7ae3ff">
+    <animate attributeName="d" values="M20 160Q100 80 180 160Z;M20 160Q100 -120 180 160Z;M20 160Q100 80 180 160Z" dur="2s" repeatCount="indefinite"/>
+  </path>
+</svg>

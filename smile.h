@@ -6,6 +6,12 @@ typedef struct Smile Smile;
 // One owner. Release a failed load too. All borrowed spans expire on release.
 // Read the frame before the next operation. Size is in floats.
 Smile* smile_open(const uint8_t* xml, uint32_t length);
+enum SmileMode { SMILE_STRICT, SMILE_LOOSE };
+Smile* smile_open_with(const uint8_t* xml, uint32_t length, int32_t mode,
+                       uint32_t rgb);
+enum SmileField { SMILE_TITLE, SMILE_DESCRIPTION, SMILE_WARNINGS };
+// Borrowed UTF-8. Empty fields return NULL with size zero.
+const uint8_t* smile_info(const Smile*, uint32_t field, uint32_t* size);
 const char* smile_error(const Smile*);
 void smile_close(Smile*);
 void smile_reset(Smile*);

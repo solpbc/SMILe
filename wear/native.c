@@ -6,11 +6,12 @@
 #define JNI(name) JNIEXPORT Java_org_solpbc_smile_Player_##name
 #define PLAYER ((Smile*)(intptr_t)handle)
 
-jlong JNI(open)(JNIEnv* env, jclass cls, jbyteArray xml) {
+jlong JNI(open)(JNIEnv* env, jclass cls, jbyteArray xml, jint mode, jint color) {
+  if (!xml) return 0;
   jsize n = (*env)->GetArrayLength(env, xml);
   jbyte* p = (*env)->GetByteArrayElements(env, xml, NULL);
   if (!p) return 0;
-  Smile* s = smile_open((const uint8_t*)p, n);
+  Smile* s = smile_open_with((const uint8_t*)p, n, mode, color);
   (*env)->ReleaseByteArrayElements(env, xml, p, JNI_ABORT);
   return (intptr_t)s;
 }
@@ -35,6 +36,11 @@ jobject JNI(span)(JNIEnv* env, jclass cls, jlong handle, jint index) {
   const float* p = smile_span(PLAYER, index, &n);
   return p ? (*env)->NewDirectByteBuffer(env, (void*)p, n * sizeof(float))
            : NULL;
+}
+jobject JNI(info)(JNIEnv* env, jclass cls, jlong handle, jint field) {
+  uint32_t n;
+  const uint8_t* p = smile_info(PLAYER, field, &n);
+  return p ? (*env)->NewDirectByteBuffer(env, (void*)p, n) : NULL;
 }
 jobject JNI(text)(JNIEnv* env, jclass cls, jlong handle, jint index) {
   uint32_t n;

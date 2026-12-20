@@ -77,7 +77,10 @@ def check(browser, scene, times):
     events = trace(scene).read_text() if trace(scene) else ""
     sheet = Image.new("RGB", (3 * 360, len(times) * 360))
     for y, ms in enumerate(times):
-        page = browser.new_page(viewport={"width": 360, "height": 360})
+        # The exported fixture has intrinsic dimensions but no viewBox.
+        # Render at its authored size before normalizing both crops.
+        side_px = 200 if scene == "export" else 360
+        page = browser.new_page(viewport={"width": side_px, "height": side_px})
         page.set_content(
             "<style>body{margin:0;background:black}svg{width:100%;height:100%}</style>"
             + xml
@@ -110,7 +113,9 @@ def check(browser, scene, times):
                 *errors(scene, missing, Image.open(ref).convert("RGB"))
             ), (scene, "missing effect escaped")
         page.close()
-        original = Image.open(ref).convert("RGB")
+        original = (
+            Image.open(ref).convert("RGB").resize((360, 360), Image.Resampling.LANCZOS)
+        )
         if scene in groups["host"]:
             assert not accepted(*errors(scene, untouched, original)), (
                 scene,
@@ -132,6 +137,12 @@ def check(browser, scene, times):
             image = Image.open(path).convert("RGB")
             w, h = image.size
             s = (min(w, h) * 4 // 5) if side == "wear" else min(w, h) // 2 * 4 // 5 * 2
+            if scene == "square":
+                s = (
+                    int((min(w, h) - 16) / np.sqrt(2))
+                    if side == "wear"
+                    else min(w, h) - 96
+                )
             a, b = (w - s) // 2, (h - s) // 2
             crop = image.crop((a, b, a + s, b + s)).resize(
                 (360, 360), Image.Resampling.LANCZOS
@@ -189,6 +200,12 @@ def check(browser, scene, times):
                     ),
                 }
             )
+            if scene in ("morph", "cutout", "dash-live", "stencil") and y == 1:
+                stale = sheet.crop((col * 360, 0, (col + 1) * 360, 360))
+                assert not accepted(*errors(scene, stale, original)), (
+                    scene,
+                    "stale geometry escaped",
+                )
             if scene == "gauge" and ms == 1090:
                 stale = sheet.crop((col * 360, 360, (col + 1) * 360, 720))
                 assert not accepted(*errors(scene, stale, original)), (

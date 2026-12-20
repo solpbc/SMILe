@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" font-size="34" font-family="monospace">
+  <g>
+    <animateTransform attributeName="transform" type="translate" values="0 -12;0 12;0 -12" dur="2s" repeatCount="indefinite"/>
+    <text fill="#91fdea" text-anchor="middle">
+      <tspan x="100" y="91" font-weight="bold">ÉTÉ</tspan>
+      <tspan x="100" y="143">08:15</tspan>
+    </text>
+  </g>
+</svg>

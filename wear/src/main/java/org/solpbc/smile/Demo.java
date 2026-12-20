@@ -20,6 +20,7 @@ public class Demo extends Activity {
     String file = getIntent().getStringExtra("art");
     if (file == null)
       file = "gauge";
+    boolean square = getIntent().getBooleanExtra("square", file.equals("square"));
     boolean interactive = file.equals("gauge") || file.equals("harbour") || file.equals("trail");
     String trace = interactive ? "input.txt" : file + ".txt";
     long load;
@@ -59,7 +60,8 @@ public class Demo extends Activity {
       long prior;
       @Override
       protected void onDraw(Canvas c) {
-        int s = Math.min(getWidth(), getHeight()) * 4 / 5;
+        int s = square ? Player.squareSide(getWidth(), getHeight(), 8, true)
+                       : Math.min(getWidth(), getHeight()) * 4 / 5;
         c.translate((getWidth() - s) / 2, (getHeight() - s) / 2);
         c.clipRect(0, 0, s, s);
         long ms = fixed >= 0 ? fixed : SystemClock.uptimeMillis() - origin;

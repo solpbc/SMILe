@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs><linearGradient id="g" gradientTransform="rotate(15 .5 .5)">
+    <stop offset="0" stop-color="#ff8374"/><stop offset="1" stop-color="#9ff2ef"/>
+  </linearGradient></defs>
+  <rect x="26" y="74" width="148" height="52" fill="url(#g)">
+    <animateTransform attributeName="transform" type="rotate" values="0 100 100;360 100 100" dur="2s" repeatCount="indefinite"/>
+  </rect>
+</svg>

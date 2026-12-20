@@ -17,7 +17,21 @@ for tool, extra in [("smoke", []), ("capture", groups)]:
 if not groups or groups == ["all"]:
     with Path("captures", side + "-live.txt").open("w") as f:
         subprocess.run(
-            [sys.executable, "tools/measure.py", side, device, "voyage", "eclipse"],
+            [
+                sys.executable,
+                "tools/measure.py",
+                side,
+                device,
+                "voyage",
+                "eclipse",
+                "linked",
+                "morph",
+                "cutout",
+                "stencil",
+                "runs",
+                "dash-live",
+                "gradient-spin",
+            ],
             stdout=f,
             check=True,
         )

@@ -17,6 +17,7 @@ final class Model: ObservableObject {
   let cpu = clock()
   var probing = false
   let fixed: Int64
+  let square: Bool
   let interactive: Bool
   let load: UInt64
   let origin = ProcessInfo.processInfo.systemUptime
@@ -27,6 +28,7 @@ final class Model: ObservableObject {
   init() {
     let args = ProcessInfo.processInfo.environment
     let name = args["ART"] ?? "gauge"
+    square = args["SQUARE"] == "1" || name == "square"
     interactive = ["gauge", "trail", "harbour"].contains(name)
     let url = Bundle.main.url(forResource: name, withExtension: "svg")!
     let data = try! Data(contentsOf: url)
@@ -114,7 +116,8 @@ final class Model: ObservableObject {
     WindowGroup {
       let _ = model.tick
       Canvas { c, size in
-        let s = floor(min(size.width, size.height) * 0.8)
+        let s = model.square ? Player.squareSide(size, inset: 24, round: false)
+          : floor(min(size.width, size.height) * 0.8)
         c.translateBy(x: (size.width - s) / 2, y: (size.height - s) / 2)
         c.clip(to: Path(CGRect(x: 0, y: 0, width: s, height: s)))
         let start = DispatchTime.now().uptimeNanoseconds

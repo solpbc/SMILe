@@ -39,6 +39,53 @@ public class Demo extends Activity {
       if (player.draw(canvas, 0, 100, 100) != 0)
         throw new AssertionError("reset");
     }
+    byte[] mixed = ("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>"
+        + "<title>Δ</title><desc>Signal</desc><unknown/>"
+        + "<circle cx='50' cy='50' r='20' fill='currentColor'/></svg>")
+        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    try (Player ignored = new Player(mixed)) {
+      throw new AssertionError("strict accepted unknown content");
+    } catch (IllegalArgumentException expected) {
+    }
+    for (int rgb : new int[]{0xef3070, 0x11bb55}) {
+      try (Player p = new Player(mixed, Player.LoadMode.LOOSE, rgb)) {
+        if (!p.title.equals("Δ") || !p.description.equals("Signal")
+            || !p.warnings.contains("unknown"))
+          throw new AssertionError("missing import information");
+        p.draw(canvas, 0, 100, 100);
+        if (bitmap.getPixel(50, 50) != (0xff000000 | rgb))
+          throw new AssertionError("theme");
+      }
+    }
+    byte[] path = ("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>"
+        + "<path fill='#31aafa' d='M30 10H44V28H30Z'>"
+        + "<animate attributeName='d' to='M56 10H70V28H56Z' dur='1s' fill='freeze'/>"
+        + "</path></svg>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    try (Player p = new Player(path); Player q = new Player(path)) {
+      p.draw(canvas, 5000, 100, 100);
+      if (bitmap.getPixel(64, 18) != 0xff31aafa)
+        throw new AssertionError("stale geometry");
+      try {
+        p.draw(canvas, 0, 100, 100);
+        throw new AssertionError("backward draw");
+      } catch (IllegalArgumentException expected) {
+      }
+      bitmap.eraseColor(0);
+      q.draw(canvas, 0, 100, 100);
+      if (bitmap.getPixel(37, 18) != 0xff31aafa || bitmap.getPixel(64, 18) != 0)
+        throw new AssertionError("path isolation");
+      bitmap.eraseColor(0);
+      p.reset();
+      p.draw(canvas, 0, 100, 100);
+      if (bitmap.getPixel(37, 18) != 0xff31aafa)
+        throw new AssertionError("reset geometry");
+    }
+    int margin = Math.max(14, 32);
+    int side = Player.squareSide(454, 454, margin, true);
+    if (side * Math.sqrt(2) > 454 - 2 * margin ||
+        (side + 1) * Math.sqrt(2) <= 454 - 2 * margin ||
+        Player.squareSide(454, 454, 0, false) != 454)
+      throw new AssertionError("square fit");
     android.util.Log.i("SMILe", "SMILe consumer passed");
   }
 }

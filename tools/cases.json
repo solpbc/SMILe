@@ -285,6 +285,10 @@
     ],
     "bold": [
       0
+    ],
+    "runs": [
+      50,
+      930
     ]
   },
   "composites": {
@@ -346,6 +350,81 @@
     "restart-always": [
       830,
       1650
+    ]
+  },
+  "imports": {
+    "export": [
+      0
+    ],
+    "current": [
+      0
+    ],
+    "dash-single": [
+      0
+    ],
+    "to-base": [
+      130,
+      930
+    ],
+    "values-first": [
+      40,
+      520
+    ],
+    "mark-fade": [
+      120,
+      850
+    ],
+    "local-motion": [
+      190,
+      670
+    ],
+    "hold": [
+      150,
+      1200
+    ],
+    "zero-radius": [
+      340,
+      820
+    ],
+    "square": [
+      0
+    ]
+  },
+  "dynamic": {
+    "linked": [
+      210,
+      620,
+      1210
+    ],
+    "morph": [
+      70,
+      950
+    ],
+    "dash-live": [
+      0,
+      420,
+      930
+    ],
+    "cutout": [
+      250,
+      1000,
+      1700
+    ],
+    "iris": [
+      110,
+      970
+    ],
+    "stencil": [
+      50,
+      480,
+      980
+    ],
+    "gradient-spin": [
+      80,
+      650
+    ],
+    "filter-input": [
+      0
     ]
   }
 }

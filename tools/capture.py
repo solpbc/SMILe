@@ -90,6 +90,11 @@ for scene, times in scenes.items():
                 "--es",
                 "art",
                 scene,
+                "--ez",
+                "square",
+                "true"
+                if scene == "square" or __import__("os").getenv("SQUARE") == "1"
+                else "false",
                 "--el",
                 "ms",
                 str(ms),

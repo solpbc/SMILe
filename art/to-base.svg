@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect x="20" y="55" width="42" height="90" fill="#90cfee">
+    <animate attributeName="width" begin=".2s" dur="1s" to="158" fill="freeze"/>
+  </rect>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs><filter id="glow" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur"/>
+    <feOffset in="blur" dx="6" dy="5"/>
+  </filter></defs>
+  <rect x="44" y="44" width="112" height="112" fill="#fac96e" filter="url(#glow)"/>
+</svg>

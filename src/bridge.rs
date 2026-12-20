@@ -12,6 +12,7 @@ pub struct Smile {
     player: Option<Player>,
     error: CString,
     queue: Vec<Queued>,
+    info: [String; 3],
 }
 impl Smile {
     fn fail(&mut self, s: &str) -> i32 {
@@ -23,25 +24,66 @@ impl Smile {
 // The C caller owns a unique live handle and valid spans (see smile.h).
 #[unsafe(no_mangle)]
 unsafe extern "C" fn smile_open(data: *const u8, size: u32) -> *mut Smile {
-    let parsed = if data.is_null() || size > 65536 {
+    unsafe { smile_open_with(data, size, 0, 0) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_open_with(
+    data: *const u8,
+    size: u32,
+    mode: i32,
+    color: u32,
+) -> *mut Smile {
+    let parsed = if !matches!(mode, 0 | 1) {
+        Err("unknown load mode".into())
+    } else if data.is_null() || size > 65536 {
         Err("expected up to 65536 bytes".into())
     } else {
         std::str::from_utf8(unsafe { std::slice::from_raw_parts(data, size as usize) })
             .map_err(|e| e.to_string())
-            .and_then(Scene::parse)
+            .and_then(|xml| {
+                Scene::parse_with(
+                    xml,
+                    Options {
+                        mode: if mode == 1 {
+                            LoadMode::Loose
+                        } else {
+                            LoadMode::Strict
+                        },
+                        color,
+                    },
+                )
+            })
     };
     let mut api = Smile {
         player: None,
         error: CString::default(),
         queue: Vec::with_capacity(64),
+        info: Default::default(),
     };
     match parsed {
-        Ok(s) => api.player = Some(s.player()),
+        Ok(s) => {
+            api.info = [
+                s.title().into(),
+                s.description().into(),
+                s.warnings().join("\n"),
+            ];
+            api.player = Some(s.player());
+        }
         Err(e) => {
             api.fail(&e);
         }
     }
     Box::into_raw(Box::new(api))
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn smile_info(h: &Smile, field: u32, size: &mut u32) -> *const u8 {
+    *size = 0;
+    if let Some(v) = h.info.get(field as usize).filter(|v| !v.is_empty()) {
+        *size = v.len() as u32;
+        v.as_ptr()
+    } else {
+        std::ptr::null()
+    }
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn smile_close(h: *mut Smile) {
@@ -68,7 +110,7 @@ unsafe extern "C" fn smile_span(h: &Smile, index: i32, size: &mut u32) -> *const
     };
     let data = if index == -1 {
         p.frame.as_flattened()
-    } else if let Some(path) = p.scene.path(index as usize) {
+    } else if let Some(path) = p.path(index as usize) {
         path
     } else {
         return std::ptr::null();
@@ -199,6 +241,38 @@ mod tests {
             );
             assert!(smile_span(h, 999, &mut count).is_null());
             assert_eq!(count, 0);
+            smile_close(handle);
+        }
+    }
+
+    #[test]
+    fn metadata_and_path_survive_failure() {
+        let xml = include_str!("../art/morph.svg").replace(
+            "<path",
+            "<title>Path</title><desc>Two poses</desc><other/><path",
+        );
+        unsafe {
+            let handle = smile_open_with(xml.as_ptr(), xml.len() as u32, 1, 0);
+            let h = &mut *handle;
+            assert_eq!(smile_draw(h, 1000, 200., 200.), -1);
+            let mut count = 0;
+            let ptr = smile_span(h, 0, &mut count);
+            assert_eq!(count, 9);
+            assert_eq!(*ptr.add(5), -120.);
+            assert_eq!(smile_draw(h, 0, 200., 200.), -2);
+            assert_eq!(*ptr.add(5), -120.);
+            for (i, fragment) in ["Path", "Two poses", "other"].into_iter().enumerate() {
+                let text = smile_info(h, i as u32, &mut count);
+                assert!(!text.is_null());
+                assert!(
+                    std::str::from_utf8(std::slice::from_raw_parts(text, count as usize))
+                        .unwrap()
+                        .contains(fragment)
+                )
+            }
+            smile_reset(h);
+            assert_eq!(smile_draw(h, 0, 200., 200.), -1);
+            assert_eq!(*smile_span(h, 0, &mut count).add(5), 80.);
             smile_close(handle);
         }
     }

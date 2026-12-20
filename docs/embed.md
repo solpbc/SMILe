@@ -56,6 +56,28 @@ final class Gauge implements AutoCloseable {
 
 Pass UTF-8 SVG bytes. Catch `IllegalArgumentException` for bad drawings or input. Close the player when the host releases the drawing. See [the demo](../wear/src/main/java/org/solpbc/smile/Demo.java) for a View with foreground scheduling.
 
+## Import options
+
+Every constructor defaults to strict mode and black ink for `currentColor`. Use strict mode in CI and when a missing detail could change the meaning of an icon. For a preview, choose loose mode and show the warnings alongside the result. Loose mode can leave static artwork or omit an entire masked group. A successful load alone tells you little about visual fidelity.
+
+| Host | Load a preview with a theme color | Read import details |
+| --- | --- | --- |
+| Swift | `try Player(data, mode: .loose, color: 0x48CABC)` | `title`, `description` and `warnings` on Player |
+| Java | `new Player(xml, Player.LoadMode.LOOSE, 0x48CABC)` | Same fields on Player |
+| Rust | `Scene::parse_with(xml, Options { mode: LoadMode::Loose, color: 0x48CABC })?` | `title()`, `description()` and `warnings()` on Scene |
+| C | `smile_open_with(xml, size, SMILE_LOOSE, 0x48CABC)` | `smile_info` with SMILE_TITLE, SMILE_DESCRIPTION or SMILE_WARNINGS |
+
+Use a packed 24-bit RGB color. The closest explicit SVG color takes precedence. Rust returns a slice of warnings. The adapters join them with newlines. These fields remain available after a draw error. Treat metadata as plain text from the drawing. The C interface borrows UTF-8 bytes with an explicit length. Copy them before closing the handle.
+
+## Fit a square
+
+Center a [square drawing](../art/square.svg) inside the available display. Pass the largest of the four edge insets as a conservative margin. For a circular display, the helper divides the remaining diameter by the square root of two and rounds down. For rectangular displays it uses the shorter remaining side. Skip the draw if no space remains.
+
+- Swift uses `Player.squareSide(size, inset: margin, round: false)` in points.
+- Android uses `Player.squareSide(width, height, margin, true)` in pixels.
+
+Translate by half the unused width and height and clip before drawing. A circular dial can use the full available diameter. Pass that diameter directly when the corners are disposable.
+
 ## Scheduling and errors
 
 Both examples use IDs from [gauge.svg](../art/gauge.svg). One thread owns a player. Clip to your drawing area, apply any desired origin translation and call draw with its dimensions. Use the same clock for input and drawing. Invalidate after input. Only the next successful draw consumes a batch and advances the clock.

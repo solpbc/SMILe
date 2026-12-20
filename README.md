@@ -6,7 +6,7 @@ SMILe plays a [subset of SVG and SMIL](docs/profile.md) on small screens. Rust r
 
 [![A sailboat under a crescent moon](art/voyage.svg)](art/voyage.svg)
 
-[Voyage](art/voyage.svg) combines a gradient sky, reusable stars, a masked moon and a boat following a curved path. [Dial](art/dial.svg) pairs a moving indicator with an animated stroke. See [the test manifest](tools/cases.json) for small drawings that isolate each feature.
+[Voyage](art/voyage.svg) combines a gradient sky, reusable stars, a masked moon and a boat following a curved path. [Dial](art/dial.svg) pairs a moving indicator with an animated stroke. Try a [path morph](art/morph.svg), a [moving stencil](art/stencil.svg) or a [linked clock](art/linked.svg). See [the test manifest](tools/cases.json) for small drawings that isolate each feature.
 
 ## Try a drawing
 
@@ -18,7 +18,7 @@ cargo run --bin check -- art/*.svg
 make ci
 ```
 
-The checker reports the size of each scene and stops at the first error. Open [the harbour](art/harbour.svg) in a browser to see its own clock run. The [gauge](art/gauge.svg) and [trail guide](art/trail.svg) wait for input. [Build and run the watch demos](docs/watches.md) to try a tap.
+The checker reports each scene’s size. Strict mode stops at the first error. Try `cargo run --bin check -- --loose drawing.svg` to keep supported parts and see which details changed. Review those warnings before shipping a drawing. See [import options and theme colors](docs/embed.md#import-options). Open [the harbour](art/harbour.svg) in a browser to see its own clock run. The [gauge](art/gauge.svg) and [trail guide](art/trail.svg) wait for input. [Build and run the watch demos](docs/watches.md) to try a tap.
 
 ## Drive the gauge
 

@@ -9,7 +9,20 @@ public final class Player implements AutoCloseable {
   static {
     System.loadLibrary("player");
   }
-  private static native long open(byte[] xml);
+  private static native long open(byte[] xml, int mode, int color);
+  private static native ByteBuffer info(long handle, int field);
+  public enum LoadMode { STRICT, LOOSE }
+  public final String title, description, warnings;
+  private final float[] lengths, gaps;
+  private final FloatBuffer[] moving;
+  private String field(int key) {
+    ByteBuffer data = info(handle, key);
+    return data == null ? "" : java.nio.charset.StandardCharsets.UTF_8.decode(data).toString();
+  }
+  public static int squareSide(int width, int height, int inset, boolean round) {
+    double free = Math.max(0, Math.min(width, height) - 2.0 * Math.max(0, inset));
+    return (int) (round ? free / Math.sqrt(2) : free);
+  }
   private static native String error(long handle);
   private static native void release(long handle);
   private static native void reset(long handle);
@@ -20,6 +33,7 @@ public final class Player implements AutoCloseable {
   private final Paint[] fonts;
   private final Bitmap[] layers;
   private final RectF bounds = new RectF();
+  private final Paint erase = new Paint();
   private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
   private static native ByteBuffer span(long handle, int index);
   private static native long sample(long handle, long ms, float width, float height);
@@ -38,7 +52,12 @@ public final class Player implements AutoCloseable {
   private final float[] m = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 
   public Player(byte[] xml) {
-    handle = open(xml);
+    this(xml, LoadMode.STRICT, 0);
+  }
+  public Player(byte[] xml, LoadMode mode, int color) {
+    if (xml == null || mode == null || xml.length > 65536)
+      throw new IllegalArgumentException("Expected mode and up to 65536 bytes");
+    handle = open(xml, mode.ordinal(), color);
     if (handle == 0)
       throw new IllegalStateException("load failed");
     String reason = error(handle);
@@ -46,6 +65,9 @@ public final class Player implements AutoCloseable {
       close();
       throw new IllegalArgumentException(reason);
     }
+    title = field(0);
+    description = field(1);
+    warnings = field(2);
     rows = buffer(-1);
     paths = new Path[rows.capacity() / 24];
     labels = new String[paths.length];
@@ -53,6 +75,9 @@ public final class Player implements AutoCloseable {
     layers = new Bitmap[paths.length];
     dashes = new DashPathEffect[paths.length];
     phases = new float[paths.length];
+    lengths = new float[paths.length];
+    gaps = new float[paths.length];
+    moving = new FloatBuffer[paths.length];
     for (int i = 0; i < paths.length; ++i) {
       if (rows.get(i * 24 + 6) == 6) {
         labels[i] = java.nio.charset.StandardCharsets.UTF_8.decode(text(handle, i)).toString();
@@ -71,7 +96,9 @@ public final class Player implements AutoCloseable {
         layers[i].copyPixelsFromBuffer(pixels(handle, i));
       }
       if (rows.get(i * 24 + 6) == 2) {
-        paths[i] = path(buffer(i));
+        if (rows.get(i * 24 + 23) == 1)
+          moving[i] = buffer(i);
+        paths[i] = path(buffer(i), new Path());
         if (rows.get(i * 24 + 18) == 1)
           paths[i].setFillType(Path.FillType.EVEN_ODD);
       }
@@ -80,8 +107,9 @@ public final class Player implements AutoCloseable {
   private FloatBuffer buffer(int index) {
     return span(handle, index).order(ByteOrder.nativeOrder()).asFloatBuffer().asReadOnlyBuffer();
   }
-  private static Path path(FloatBuffer b) {
-    Path p = new Path();
+  private static Path path(FloatBuffer b, Path p) {
+    p.rewind();
+    b.rewind();
     while (b.hasRemaining()) {
       switch ((int) b.get()) {
         case 0:
@@ -149,14 +177,14 @@ public final class Player implements AutoCloseable {
     for (int i = first; i < end; ++i) {
       int j = i * 24, kind = (int) rows.get(j + 6);
 
-      if (kind == 2 && rebuildPaths) {
-        paths[i] = path(buffer(i));
+      if (kind == 2 && (rebuildPaths || moving[i] != null)) {
+        paths[i] = moving[i] == null ? path(buffer(i), new Path()) : path(moving[i], paths[i]);
         if (rows.get(j + 18) == 1)
           paths[i].setFillType(Path.FillType.EVEN_ODD);
       }
       float x = rows.get(j + 7), y = rows.get(j + 8), r = rows.get(j + 9);
       float b = rows.get(j + 10);
-      if (kind != 6 && kind != 0 && kind != 2 && (r == 0 || (kind != 1 && b == 0)))
+      if (kind < 5 && kind != 0 && kind != 2 && (r == 0 || (kind != 1 && b == 0)))
         continue;
       m[0] = rows.get(j);
       m[3] = rows.get(j + 1);
@@ -165,9 +193,34 @@ public final class Player implements AutoCloseable {
       m[2] = rows.get(j + 4);
       m[5] = rows.get(j + 5);
       matrix.setValues(m);
-      if (kind == 0) {
+      if (kind >= 7 && kind <= 9) {
         int limit = (int) rows.get(j + 23);
-        if (x < 1)
+        if (r > 0 && (kind == 8 || b > 0)) {
+          c.save();
+          clip.rewind();
+          if (kind == 8)
+            clip.addCircle(x, y, r, Path.Direction.CW);
+          else
+            clip.addRect(x, y, x + r, y + b, Path.Direction.CW);
+          clip.transform(matrix);
+          c.clipPath(clip);
+          if (kind == 9)
+            c.saveLayer(null, null);
+          render(c, i + 1, limit);
+          if (kind == 9)
+            c.restore();
+          c.restore();
+        }
+        i = limit - 1;
+        continue;
+      }
+      if (kind == 0 || kind == 10) {
+        int limit = (int) rows.get(j + 23);
+        if (kind == 10) {
+          erase.setBlendMode(BlendMode.DST_OUT);
+          erase.setAlpha(Math.round(x * 255));
+          c.saveLayer(null, erase);
+        } else if (x < 1)
           c.saveLayerAlpha(null, Math.round(x * 255));
         else
           c.save();
@@ -200,19 +253,21 @@ public final class Player implements AutoCloseable {
       }
       for (int a = 11; a <= 13; a += 2) {
         int color = (int) rows.get(j + a);
-        if (color < 0 || rows.get(j + a + 1) == 0 || (a == 13 && rows.get(j + 15) == 0))
+        if (color == -1 || rows.get(j + a + 1) == 0 || (a == 13 && rows.get(j + 15) == 0))
           continue;
-        paint.setColor(color | Math.round(rows.get(j + a + 1) * 255) << 24);
+        paint.setBlendMode(color == -2 ? BlendMode.DST_OUT : BlendMode.SRC_OVER);
+        paint.setColor(Math.max(0, color) | Math.round(rows.get(j + a + 1) * 255) << 24);
         paint.setStyle(a == 11 ? Paint.Style.FILL : Paint.Style.STROKE);
         paint.setStrokeWidth(rows.get(j + 15));
         paint.setStrokeCap(CAPS[(int) rows.get(j + 16)]);
         paint.setStrokeJoin(JOINS[(int) rows.get(j + 17)]);
         paint.setStrokeMiter(rows.get(j + 22));
-        if (a == 13 && rows.get(j + 19) > 0) {
+        if (a == 13 && rows.get(j + 19) + rows.get(j + 20) > 0) {
           float phase = rows.get(j + 21);
-          if (dashes[i] == null || phase != phases[i]) {
-            pattern[0] = rows.get(j + 19);
-            pattern[1] = rows.get(j + 20);
+          if (dashes[i] == null || phase != phases[i]
+              || lengths[i] != rows.get(j + 19) || gaps[i] != rows.get(j + 20)) {
+            pattern[0] = lengths[i] = rows.get(j + 19);
+            pattern[1] = gaps[i] = rows.get(j + 20);
             dashes[i] = new DashPathEffect(pattern, phase);
             phases[i] = phase;
           }

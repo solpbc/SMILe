@@ -61,7 +61,9 @@ with tempfile.TemporaryDirectory() as temp:
             text=True,
         )
         time.sleep(3)
+        run("xcrun", "simctl", "io", device, "screenshot", "smoke.png")
         run("xcrun", "simctl", "terminate", device, app)
+        run("xcrun", "swift", str(Path("tools/consumer/pixels.swift").resolve()))
         log = proc.communicate(timeout=20)[0]
     elif side == "wear":
         shutil.copy("library/build/outputs/aar/library-release.aar", root)
