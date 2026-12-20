@@ -89,7 +89,8 @@ def check(browser, scene, times):
         for col,side in enumerate(("apple","wear"),1):
             path=dest/f"{scene}-{ms}-{side}.png"
             info=json.loads(path.with_suffix(".json").read_text())
-            assert info.pop("build")== (dest/f"{side}.build").read_text()
+            build = info.pop("build")
+            assert build== (dest/f"{side}.build").read_text() and build.endswith(":"+info["source"])
             stats=info.pop("stats")
             assert info==receipt(path,scene,ms), f"stale capture {path}"
             assert len(stats["draw"])==25 and len(stats["interval"])==24

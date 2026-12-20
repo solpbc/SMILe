@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 import SwiftUI
+import SmileCore
 
-final class Player {
-    enum Property: Int32 { case begin, rotate, fillOpacity, strokeOpacity, scale, translateX, translateY, opacity, fill, stroke, x, y, radius, width, height, strokeWidth, end }
-    struct Failure: Error { let reason: String }
+public final class Player {
+    public enum Property: Int32 { case begin, rotate, fillOpacity, strokeOpacity, scale, translateX, translateY, opacity, fill, stroke, x, y, radius, width, height, strokeWidth, end }
+    public struct Failure: Error { public let reason: String }
     private let handle: OpaquePointer
-    var rebuildPaths = false
+    @_spi(Benchmark) public var rebuildPaths = false
     private let labels: [Text?]
     private let layers: [Image?]
     private let paths: [Path?]
 
-    init(_ data: Data) throws {
+    public init(_ data: Data) throws {
         guard data.count <= 65536, let h = data.withUnsafeBytes({
             smile_open($0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count))
         }) else { throw Failure(reason: "Expected up to 65536 bytes") }
@@ -74,15 +75,15 @@ final class Player {
         return path
     }
     deinit { smile_close(handle) }
-    func reset() { smile_reset(handle) }
-    func input(_ ms: Int64, _ id: String, _ kind: Property, _ value: Float = 0) throws {
+    public func reset() { smile_reset(handle) }
+    public func input(_ ms: Int64, _ id: String, _ kind: Property, _ value: Float = 0) throws {
         let status = id.utf8.contains(0) ? smile_queue(handle, ms, nil, kind.rawValue, value)
             : smile_queue(handle, ms, id, kind.rawValue, value)
         guard status == 0 else {
             throw Failure(reason: String(cString: smile_error(handle)))
         }
     }
-    func draw(_ context: GraphicsContext, _ ms: Int64, _ size: CGSize) throws -> Int64 {
+    public func draw(_ context: GraphicsContext, _ ms: Int64, _ size: CGSize) throws -> Int64 {
         let wake = smile_draw(handle, ms, Float(size.width), Float(size.height))
         if wake < -1 { throw Failure(reason: String(cString: smile_error(handle))) }
         var n: UInt32 = 0

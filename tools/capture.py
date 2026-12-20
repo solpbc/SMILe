@@ -2,7 +2,7 @@
 # Copyright (c) 2026 sol pbc
 """Capture one local simulator or emulator. Run from the repository root."""
 import json
-from cases import select, receipt, trace, digest
+from cases import select, receipt, trace, fingerprint
 import pathlib
 import subprocess
 import sys
@@ -27,6 +27,9 @@ def bundled(name):
         return apk.read("assets/"+name)
 
 
+build = fingerprint(side)
+if build!=pathlib.Path("target",side+".build").read_text():
+    raise ValueError("Rebuild after changing source or binary")
 scenes = dict(select(scenes))
 for name in [trace(s).name for s in scenes if trace(s)]+[s+".svg" for s in scenes]:
     if bundled(name)!=pathlib.Path("art",name).read_bytes():
@@ -40,12 +43,8 @@ else:
     run("install", "-r", "wear/build/outputs/apk/debug/wear-debug.apk")
 
 if side == "apple":
-    binary = pathlib.Path("target/apple/Build/Products/Release-watchsimulator/Demo.app/Demo")
     root = subprocess.check_output(tool+["get_app_container",device,app,"data"],text=True).strip()
     metrics = pathlib.Path(root,"Documents/metrics.json")
-else:
-    binary = pathlib.Path("wear/build/outputs/apk/debug/wear-debug.apk")
-build = digest(binary)
 (out/f"{side}.build").write_text(build)
 for scene, times in scenes.items():
     for ms in times:

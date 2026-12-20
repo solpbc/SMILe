@@ -7,5 +7,5 @@ build/
 *.xcodeproj/
 local.properties
 __pycache__/
-wear/src/main/jniLibs/
+library/src/main/jniLibs/
 captures/

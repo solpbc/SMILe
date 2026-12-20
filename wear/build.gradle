@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' version '8.9.1' }
+dependencies { implementation files('../library/build/outputs/aar/library-release.aar') }
 android {
     namespace 'org.solpbc.smile'
     compileSdk 35

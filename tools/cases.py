@@ -30,7 +30,7 @@ def source():
     files = [Path(x) for x in ["Cargo.toml", "Cargo.lock", "smile.h", "settings.gradle"]]
     for root in ["src", "apple", "wear", "library"]:
         files.extend(p for p in Path(root).rglob("*") if p.suffix in
-                     (".swift",".java",".c",".rs",".gradle",".sh",".yml",".xml",".pro")
+                     (".modulemap",".swift",".java",".c",".rs",".gradle",".sh",".yml",".xml",".pro")
                      and "build" not in p.parts and ".gradle" not in p.parts)
     return hashlib.sha256("".join(str(p)+digest(p) for p in sorted(files)).encode()).hexdigest()
 
@@ -41,7 +41,17 @@ def receipt(path, scene, ms):
                 art=digest(Path("art",scene+".svg")), trace=digest(events) if events else "")
 
 
+def fingerprint(side):
+    binary = {"apple":"target/apple/Build/Products/Release-watchsimulator/Demo.app/Demo",
+              "wear":"wear/build/outputs/apk/debug/wear-debug.apk"}[side]
+    return digest(Path(binary)) + ":" + source()
+
+
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv)==2:
+        side=sys.argv[1]
+        Path("target",side+".build").write_text(fingerprint(side))
     for name, times in cases.items():
         if not times or times != sorted(set(times)) or not all(isinstance(t,int) and t>=0 for t in times):
             raise ValueError(name)

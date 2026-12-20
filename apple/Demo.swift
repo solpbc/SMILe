@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 import SwiftUI
+@_spi(Benchmark) import SMILe
 
 final class Model: ObservableObject {
     let player: Player
