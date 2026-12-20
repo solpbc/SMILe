@@ -1,4 +1,5 @@
 {
+  "compact": {"sunrise": [0, 2000, 5000]},
   "demos": {
     "gauge": [
       0,

@@ -22,6 +22,7 @@ For a quick tour, follow [the gauge](art/gauge.svg) and [its input trace](art/in
 | Change interpolation, linked clocks or host events | [Sampler](src/lib.rs), [schedule](src/parse/schedule.rs), [player tests](tests/player.rs) |
 | Change a frame field or borrowed buffer | [Frame contract](docs/profile.md#native-frame), [C header](smile.h), [bridge](src/bridge.rs) |
 | Draw a frame | [Swift](apple/Player.swift), [JNI](wear/native.c), [Java](library/src/main/java/org/solpbc/smile/Player.java), [Web](web/smile.js) |
+| Change compact scenes or Garmin presets | [File contract](SMILE.md), [compiler and reader](src/compact.rs), [CLI](src/bin/scene.rs), [Wasm bridge](web/bridge.rs), [preview](web/compact.js) |
 | Edit the playground | [HTML](web/index.html), [CSS](web/style.css), [controls](web/playground.js), [packager](web/build.py) |
 
 ## Protect the contracts

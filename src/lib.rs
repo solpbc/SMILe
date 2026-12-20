@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sol pbc
 mod bridge;
+pub mod compact;
 mod parse;
 use std::sync::Arc;
 

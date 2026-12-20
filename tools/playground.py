@@ -142,6 +142,133 @@ def check_smile(p):
     assert poses[0] == poses[-1] and poses[0] != poses[1]
 
 
+def compact(browser):
+    p = browser.new_page(reduced_motion="reduce")
+    p.set_default_timeout(6000)
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    requests = host(p)
+    p.goto(origin + "index.html#garmin")
+    loc = p.locator
+    expect(loc("#budget")).to_contain_text("258 / 2304 B")
+    for name, w, h, colors in [
+        ("fr970", 454, 454, None),
+        ("venux1", 448, 486, None),
+        ("solar", 260, 260, 64),
+        ("fr55", 208, 208, 8),
+        ("instinct2", 176, 176, 2),
+    ]:
+        p.select_option("#device", name)
+        for width in (320, 375, 1280):
+            p.set_viewport_size({"width": width, "height": 920})
+            assert p.evaluate("document.body.scrollWidth") <= width
+        stats = loc("#screen").evaluate("""c=>{
+          const pixels = c.getContext("2d").getImageData(0,0,c.width,c.height)
+          return [c.width,c.height,new Set(new Uint32Array(pixels.data.buffer)).size]
+        }""")
+        assert stats[:2] == [w, h] and stats[2] >= 2
+        if colors:
+            assert stats[2] <= colors
+        p.click("#start")
+        loc("#screen").click(position={"x": 115, "y": 112})
+        if w <= 208:
+            assert not loc("#trace").text_content()
+            p.click("#press")
+            assert " a 0 5123200" in loc("#trace").text_content()
+        else:
+            assert " a 0 " in loc("#trace").text_content()
+            assert "5123200" not in loc("#trace").text_content()
+        p.click("#play")
+        p.click("#press")
+        p.click("#play")
+        assert " b 0 " in loc("#trace").text_content()
+        p.click("#sourceTab")
+
+        def pose(ms):
+            return p.evaluate(
+                """ms=>{
+              const s=document.querySelector("#seek")
+              s.value=ms;s.dispatchEvent(new Event("input"))
+              return document.querySelector("#screen").toDataURL()
+            }""",
+                ms,
+            )
+
+        moving = pose(800)
+        assert pose(0) != moving and pose(800) == moving
+        p.click("#hostTab")
+        p.click("#clear")
+        p.click("#sourceTab")
+        assert pose(800) != moving
+
+    def save():
+        with p.expect_download() as d:
+            p.click("#pack")
+        return d.value.path().read_bytes()
+
+    p.select_option("#device", "venux1")
+    loc("#xml").fill(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="0" r="20" fill="#ffffff"/></svg>'
+    )
+    expect(loc("#budget")).to_contain_text("28 / 2304 B")
+    assert loc("#screen").evaluate("""c=>{
+      const ctx=c.getContext("2d")
+      return [18,19].map(y=>ctx.getImageData(224,y,1,1).data[0])
+    }""") == [0, 255]
+    p.click("#reset")
+    loc("#seq").fill("0")
+    expect(loc("#pack")).to_be_disabled()
+    loc("#seq").fill("513")
+    data = save()
+    assert len(data) == 258 and data[:8] == bytes([83, 77, 1, 14, 4, 0, 1, 2])
+    p.select_option("#device", "wear")
+    assert not loc("#builder").is_visible()
+
+    def upload(payload):
+        p.set_input_files(
+            "#file",
+            {
+                "name": "demo.smile",
+                "mimeType": "application/octet-stream",
+                "buffer": payload,
+            },
+        )
+
+    upload(data)
+    expect(loc("#device")).to_have_value("fr970")
+    assert save() == data
+    upload(data[:-1])
+    expect(loc("#message")).to_contain_text("checksum")
+    assert save() == data
+    # Changing the sequence must neither cancel an in-flight read nor
+    # enable an export of the previous drawing while awaiting the new one.
+    p.evaluate("""()=>{
+      const read=File.prototype.arrayBuffer
+      File.prototype.arrayBuffer=function(){
+        File.prototype.arrayBuffer=read
+        return new Promise(resolve=>{window.finishRead=()=>resolve(read.call(this))})
+      }
+    }""")
+    p.set_input_files("#file", Path("art/host-begin.svg"))
+    loc("#seq").fill("1")
+    expect(loc("#pack")).to_be_disabled()
+    p.evaluate("finishRead()")
+    expect(loc("#pack")).to_be_enabled()
+    assert save() == bytes.fromhex(
+        "534d01010100010000000000010069ddff00400640068001000000026d01e803e001000000059074"
+    )
+    loc("#xml").fill(fixture)
+    expect(loc("#pack")).to_be_disabled()
+    expect(loc("#compatible")).to_be_visible()
+    p.click("#compatible")
+    expect(loc("#pack")).to_be_enabled()
+    p.select_option("#device", "apple")
+    p.click("#sunrise")
+    expect(loc("#device")).to_have_value("fr970")
+    assert not errors and not requests, (errors, requests)
+    p.close()
+
+
 def playground(browser):
     p = browser.new_page(
         reduced_motion="reduce", viewport={"width": 375, "height": 850}
@@ -266,4 +393,6 @@ if __name__ == "__main__":
             component(browser)
             print(typ.name, "playground", flush=True)
             playground(browser)
+            print(typ.name, "compact", flush=True)
+            compact(browser)
             browser.close()

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<rect width="200" height="200" fill="#000000"/>
+<circle id="left" cx="50" cy="85" r="0" fill="none" stroke="#ffffff" stroke-width="2"><animate id="a" attributeName="r" values="2;62" dur="1400ms" begin="indefinite"/></circle>
+<circle id="right" cx="130" cy="120" r="0" fill="none" stroke="#ffffff" stroke-width="2"><animate id="b" attributeName="r" values="2;62" dur="1400ms" begin="indefinite"/></circle>
+</svg>

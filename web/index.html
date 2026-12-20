@@ -12,8 +12,8 @@
 <header>
 <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 16a14 14 0 0 0 28 0M11 8v6M25 8v6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg> SMILe <span>playground</span></h1>
 <div class="row">
-<button id="open">open SVG</button><button id="save">save SVG</button>
-<input type="file" id="file" hidden accept=".svg,image/svg+xml">
+<button id="open">open SVG or .smile</button><button id="save">save SVG</button>
+<input type="file" id="file" hidden accept=".smile,.svg,image/svg+xml">
 </div>
 </header>
 <main>
@@ -22,6 +22,7 @@
 <div class="bar">
 <label class="choose">example <select id="examples"></select></label>
 <button id="reset">restore</button>
+<button id="sunrise">Garmin demo</button>
 <select id="mode" aria-label="import mode"><option value="strict">strict</option><option value="loose">loose</option></select>
 <label class="color">ink <input type="color" id="ink" value="#62ebc4" title="default for currentColor"></label>
 </div>
@@ -31,6 +32,9 @@
 <select id="device" aria-label="display"><option value="wear">round · 454</option><option value="apple">rectangle · 416 × 496</option><option value="square">square · 360</option></select>
 <select id="zoom" aria-label="zoom"><option value="fit">fit</option><option value="pixel">1∶1 pixels</option><option value="large">2×</option></select>
 <button id="compare" aria-pressed="false">compare</button>
+</div>
+<div id="profile" class="row" hidden>
+<strong id="spec"></strong><button id="press">press select</button>
 </div>
 <div id="viewport">
 <div id="stage">
@@ -45,7 +49,15 @@
 </div>
 </div>
 <div id="refNote" hidden></div>
-<div class="row settings">
+<div id="builder" hidden>
+<div class="row">
+<label>sequence <input type="number" id="seq" min="1" max="65535" value="1"></label>
+<button id="pack" disabled>save .smile</button>
+</div>
+<div id="budget"></div>
+<meter id="capacity" min="0" max="2304" value="0" aria-label="file size in bytes"></meter>
+</div>
+<div class="row settings" id="settings">
 <label><input id="safe" type="checkbox"> fit corners</label>
 <label>inset <input id="inset" type="number" min="0" max="150" value="8" aria-label="inset in pixels"> px</label>
 <span id="state"></span>
@@ -77,6 +89,7 @@
 <input id="tracefile" hidden type="file" accept=".txt,text/plain">
 <pre id="trace"></pre>
 </div>
+<button class="link" id="compatible" hidden>load the sunrise example</button>
 <div id="result" role="status"></div>
 </div>
 </div>
@@ -84,6 +97,7 @@
 </section>
 <section class="below">
 <div><h2>try the gauge</h2><p>choose <button class="link" id="gauge">gauge</button> and open host inputs. move the hand or start the ring. select replay to see your changes from the start.</p></div>
+<div><h2>compile for a small screen</h2><p>choose <b>Garmin demo</b> for sunrise. change the colors, switch displays and save the compiled file. open it again to recover editable SVG. <a href="https://github.com/solpbc/SMILe/blob/main/SMILE.md">format and tools</a></p></div>
 <div><h2>bring your own drawing</h2><p>drop a file here or paste SVG into the editor. strict stops on unsupported features. loose can skip parts of the drawing. ink sets the default for <code>currentColor</code>. compare works with unedited examples.</p></div>
 </section>
 <footer>

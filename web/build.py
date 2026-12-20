@@ -83,19 +83,17 @@ for name in cases:
     ]
 payload = json.dumps([groups, examples], ensure_ascii=True).replace("<", "\\u003c")
 app = Path("web/playground.js").read_text().replace("BUNDLED_EXAMPLES", payload)
-app = app.replace(
-    "@@BINARY@@",
-    base64.b64encode(
-        gzip.compress((out / "smile.wasm").read_bytes(), mtime=0)
-    ).decode(),
-)
+# Normalize the gzip OS byte across Python versions and build hosts.
+binary = bytearray(gzip.compress((out / "smile.wasm").read_bytes(), compresslevel=9, mtime=0))
+binary[9] = 255
+app = app.replace("@@BINARY@@", base64.b64encode(binary).decode())
 page = Path("web/index.html").read_text()
 for key, value in {
     "LICENSE": html.escape(
         Path("LICENSE").read_text() + "\n" + Path("NOTICES.txt").read_text()
     ),
     "CSS": Path("web/style.css").read_text(),
-    "PLAYER": Path("web/smile.js").read_text(),
+    "PLAYER": Path("web/smile.js").read_text() + "\n" + Path("web/compact.js").read_text(),
     "APP": app,
 }.items():
     page = page.replace("@@" + key + "@@", value)

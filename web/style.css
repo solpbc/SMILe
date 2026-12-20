@@ -629,3 +629,34 @@ dialog pre {
     padding: 8px 4px;
   }
 }
+#stage .venux1 {
+  aspect-ratio: 448/486;
+  border-radius: 15%;
+}
+#stage .instinct2::after {
+  content: "";
+  position: absolute;
+  left: 81.8%;
+  top: 17.6%;
+  width: 45%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 4px solid #464b48;
+  outline: 1px solid #aaba67;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#profile, #builder {
+  padding: 8px 14px;
+  background: #14282c;
+  color: var(--mint);
+}
+#spec, #budget {font: 13px var(--mono)}
+#press, #pack {margin-left:auto}
+#pack, #sunrise {color:var(--mint);border-color:#377360}
+#seq {width:72px}
+#budget {margin-top:6px}
+#capacity {width:100%;height:10px;accent-color:var(--mint)}
+#compatible {margin:10px}
+.touch {cursor:crosshair}
+@media(min-width:941px){.below{grid-template-columns:repeat(3,1fr)}}

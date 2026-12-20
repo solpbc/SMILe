@@ -16,6 +16,14 @@ Watch [two ripples overlap](https://solpbc.github.io/SMILe/#ripples) at **0.840 
 
 Open `playground.html` from a clone to work offline. The editor runs locally. Drop in an SVG or paste its source.
 
+## One sunrise on five screens
+
+[![Sunrise in five Garmin previews from the Forerunner 970 to the one-bit Instinct 2](docs/checks/displays.png)](https://solpbc.github.io/SMILe/#garmin)
+
+Open [Sunrise](https://solpbc.github.io/SMILe/#garmin). Tap the water twice and watch the rings cross. Switch to Instinct 2 and try **press select**. The same drawing fits in **258 bytes**. Choose **save .smile** to take it with you, then drop the file back into the editor.
+
+The experimental [compact compiler](SMILE.md) runs in the playground and on the command line. It accepts solid circles, rings, lines and a small set of animations. The Garmin presets approximate the displays and controls. You supply the watch app and transport.
+
 ## Embed the player
 
 | Target | Build from source | Start here |
@@ -23,11 +31,14 @@ Open `playground.html` from a clone to work offline. The editor runs locally. Dr
 | watchOS | `bash apple/build.sh` | [Swift package and SwiftUI Canvas](docs/embed.md#watchos) |
 | Wear OS | `bash wear/build.sh` | [Android AAR and Canvas](docs/embed.md#wear-os) |
 | Web | `make web` | [Web component](docs/web.md#web-component) or [Canvas 2D](docs/web.md#canvas-adapter) |
+| Compact scenes | `cargo build --release --locked --bin scene` | [File format, tools and Rust reader](SMILE.md) |
 | Rust and C | Local crate or static library | [Drive the gauge from Rust](docs/embed.md#rust-and-c) · [C header](smile.h) |
 
 Your app supplies time in milliseconds. The player tells it [when to draw again](docs/embed.md#scheduling-and-errors), so a still drawing can sleep until the next input.
 
 ## What plays
+
+This table covers the full SVG player. For the smaller .smile format, see the [compact profile](SMILE.md#draw-for-the-compact-profile).
 
 | Area | Supported examples | Outside the watch profile |
 | --- | --- | --- |

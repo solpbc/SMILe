@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#071532"/>
+  <circle cx="100" cy="81" r="26" fill="#ffbf59">
+    <animate attributeName="cy" dur="10s" values="81;67;81" repeatCount="indefinite"/>
+  </circle>
+  <line x1="20" y1="110" x2="180" y2="110" stroke="#73ffe2" stroke-width="3"/>
+  <line x1="65" y1="120" x2="135" y2="120" stroke="#ffe5a8" stroke-width="3"/>
+  <line x1="84" y1="130" x2="124" y2="130" stroke="#ffbb55" stroke-width="3"/>
+  <line x1="79" y1="140" x2="108" y2="140" stroke="#ffe5a8" stroke-width="2"/>
+  <line x1="93" y1="150" x2="108" y2="150" stroke="#ffbb55" stroke-width="2"/>
+  <line x1="35" y1="132" x2="56" y2="132" stroke="#73ffe2" stroke-width="2"/>
+  <line x1="126" y1="148" x2="146" y2="148" stroke="#73ffe2" stroke-width="2"/>
+  <circle cx="46" cy="61" r="2" fill="#eeffff">
+    <animate attributeName="r" dur="4s" values="2;4;2" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="79" cy="31" r="1.8" fill="#eeffff"/>
+  <circle cx="151" cy="88" r="2" fill="#eeffff"/>
+  <circle cx="32" cy="89" r="1.5" fill="#eeffff"/>
+  <circle cx="100" cy="100" r="0" fill="none" stroke="#ffffff" stroke-width="2">
+    <animate id="a" attributeName="r" begin="indefinite" dur="1600ms" values="2;42;70"/>
+  </circle>
+  <circle cx="100" cy="100" r="0" fill="none" stroke="#73ffe2" stroke-width="2">
+    <animate id="b" attributeName="r" begin="indefinite" dur="1600ms" values="2;42;70"/>
+  </circle>
+</svg>

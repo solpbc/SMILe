@@ -4,9 +4,13 @@
 
 Drop a UTF-8 SVG file or paste its source. The playground reads it in the browser. Strict is the default. Loose can omit effects and whole groups. Check the warnings. Save SVG writes the source in the editor, including unsupported markup. Treat a drawing from someone else as untrusted even after previewing it.
 
-Compare shows how the browser plays a bundled example at the same time, without host events. The browser may sample linked animations differently on a seek. Only unedited examples can enter that view. The main preview always uses the [shared Rust player](profile.md).
+Compare shows how the browser plays a bundled example at the same time, without host events. The browser may sample linked animations differently on a seek. Only unedited examples can enter that view. The general displays use the [shared Rust player](profile.md).
 
 The presets show clipping and pixel dimensions. Fit corners inscribes a square in the round display after the inset. At 1∶1 the viewer requests one display pixel per canvas pixel at the current device pixel ratio. Fonts, antialiasing, frame delivery and power use vary by device. Run [both watch checks](watches.md) before shipping artwork.
+
+## Compact displays
+
+Open the [Garmin demo](https://solpbc.github.io/SMILe/#garmin) or choose a Garmin display to compile the current drawing into a .smile file in the page. The preview samples those bytes with the Rust reader. Switch displays to check the same drawing with fewer colors or with buttons alone. The meter counts the raw file size. An incompatible drawing disables export until you fix it. See [SMILE.md](../SMILE.md) for the five display models, supported SVG, trace format and command-line tools.
 
 ## Build
 

@@ -8,10 +8,16 @@ const source = $("xml"),
 const originalPage = "<!doctype html>\n" + document.documentElement.outerHTML;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const sizes = { apple: [416, 496], wear: [454, 454], square: [360, 360] };
+let codec,
+  compact,
+  savedTrace = [],
+  previousCompact = false;
+const watch = () => watches[$("device").value];
 let create,
   clock,
   example = "",
   revision = 0,
+  reading = -1,
   delay,
   baseline = "",
   reference;
@@ -123,7 +129,9 @@ function changeFit() {
   screenView.width = w;
   screenView.height = h;
   $("case").className = $("browser").className = name;
-  const space = Math.min(w, h) - 2 * Math.max(0, Math.min(150, +$("inset").value));
+  const space = watch()
+    ? Math.min(w, h)
+    : Math.min(w, h) - 2 * Math.max(0, Math.min(150, +$("inset").value));
   side = Math.floor(space / ($("safe").checked && name === "wear" ? Math.SQRT2 : 1));
   $("state").textContent = side + " px";
   const zoom = $("zoom").value;
@@ -284,7 +292,11 @@ function controls(probe, events) {
 }
 function dispose() {
   clock?.close();
-  clock = null;
+  clock = compact = null;
+  $("pack").disabled = $("press").disabled = true;
+  $("budget").textContent = "";
+  $("capacity").value = 0;
+  $("compatible").hidden = true;
   reference = null;
   screenView.getContext("2d").clearRect(0, 0, screenView.width, screenView.height);
   $("inputs").replaceChildren();
@@ -295,26 +307,74 @@ function dispose() {
   showTrace();
   status();
 }
+function displayMode() {
+  const profile = watch();
+  $("settings").hidden = !!profile;
+  $("profile").hidden = $("builder").hidden = !profile;
+  for (const id of ["mode", "ink"]) $(id).disabled = !!profile;
+  $("sunrise").hidden = !!profile;
+  $("mode").hidden = $("ink").parentElement.hidden = !!profile;
+  $("fps").hidden = !!profile;
+  screenView.classList.toggle("touch", !!profile && profile[4] !== 500);
+  if (profile) {
+    const [, w, h, palette, period] = profile;
+    $("spec").textContent =
+      w +
+      " × " +
+      h +
+      " · " +
+      palette +
+      " · " +
+      (period === 500 ? "button" : "touch") +
+      " · " +
+      1000 / period +
+      " Hz burst";
+  }
+}
 function load(events = [], at = 0) {
   clearTimeout(delay);
   const compare = $("compare").getAttribute("aria-pressed") === "true";
   activeTrace = events;
   dispose();
+  displayMode();
   message();
   const xml = source.value;
   format(xml);
   $("bytes").textContent = encode.encode(xml).length.toLocaleString() + " B";
   const options = { mode: $("mode").value, color: parseInt($("ink").value.slice(1), 16) };
   try {
-    const player = create(xml, options);
-    controls(player, events);
-    const nodes = player.snapshot().length;
+    const profile = watch();
+    let player, nodes;
+    if (profile) {
+      const seq = $("seq").valueAsNumber;
+      if (!Number.isInteger(seq) || seq < 1 || seq > 65535)
+        fail("choose a sequence from 1 to 65535");
+      player = compact = new CompactPlayer(codec, xml, seq, $("device").value);
+      const b = compact.bytes;
+      $("capacity").value = b.length;
+      $("budget").textContent =
+        b.length + " / 2304 B · " + b[3] + " shapes · " + b[4] + " tracks";
+      $("inputs").append(
+        element(
+          "p",
+          compact.ids.length
+            ? "presses cycle through " +
+                compact.ids.join(", ") +
+                ". each trace row stores time, trigger, zero and packed position."
+            : "there are no manual triggers in this drawing.",
+        ),
+      );
+    } else {
+      player = create(xml, options);
+      controls(player, events);
+      nodes = player.snapshot().length;
+    }
     clock = new Transport(player, screenView, frame, (e) => {
       status();
       message(e.message);
     });
     clock.rate = parseFloat($("rate").value);
-    clock.fps = parseInt($("fps").value);
+    clock.fps = profile ? 60 : parseInt($("fps").value);
     changeFit();
     try {
       clock.replace(events);
@@ -327,23 +387,38 @@ function load(events = [], at = 0) {
       );
     }
     clock.seek(at);
-    $("result").textContent =
-      player.warnings ||
-      [
-        options.mode === "strict" ? "strict passed" : "loose loaded",
-        nodes + " drawing rows",
-        player.title,
-        player.description,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    $("result").classList.toggle("warn", !!player.warnings);
+    if (profile) {
+      $("pack").disabled = reading === revision;
+      $("press").disabled = !compact.ids.length;
+      $("result").textContent =
+        "compiled · display approximation · " +
+        (compact.ids.length
+          ? profile[4] === 500
+            ? "press select to trigger at center"
+            : "tap the screen or press select"
+          : "no manual triggers") +
+        (compact.collision ? " · some marks match the background on this display" : "");
+      $("result").classList.toggle("warn", compact.collision);
+    } else {
+      $("result").textContent =
+        player.warnings ||
+        [
+          options.mode === "strict" ? "strict passed" : "loose loaded",
+          nodes + " drawing rows",
+          player.title,
+          player.description,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      $("result").classList.toggle("warn", !!player.warnings);
+    }
     for (const id of ["play", "back", "next", "start", "seek", "import"]) $(id).disabled = false;
     showTrace();
     playing(wantsPlay);
   } catch (e) {
     dispose();
-    $("result").textContent = e.message;
+    $("compatible").hidden = !watch();
+    $("result").textContent = (watch() ? "compact profile · " : "") + e.message;
     $("result").classList.add("warn");
   }
   comparison(compare);
@@ -355,6 +430,8 @@ function tab(host) {
   $("sourcePanel").hidden = host;
 }
 function choose(name) {
+  savedTrace = [];
+  previousCompact = !!watch();
   revision++;
   example = name;
   $("examples").value = name;
@@ -362,22 +439,33 @@ function choose(name) {
   baseline = source.value = xml;
   source.scrollTop = source.scrollLeft = 0;
   $("end").value = 6;
-  load(parseTrace(events));
-  tab(!!events);
+  if (watch()) savedTrace = parseTrace(events);
+  load(watch() ? [] : parseTrace(events));
+  tab(!watch() && !!events);
 }
 async function read(file, trace) {
   if (!file) return;
   const rev = ++revision;
+  reading = rev;
+  $("pack").disabled = true;
   try {
     if (file.size > 65536) fail("choose a file up to 65536 bytes.");
-    const text = decodeFile.decode(await file.arrayBuffer());
+    const data = new Uint8Array(await file.arrayBuffer());
     if (rev !== revision) return;
+    const binary = !trace && file.name.toLowerCase().endsWith(".smile");
+    const text = binary ? decode.decode(exchange(codec, data)) : decodeFile.decode(data);
     message();
     if (trace) {
       clock.replace(parseTrace(text));
       showTrace();
       playing(false);
     } else {
+      savedTrace = [];
+      if (binary) {
+        if (!watch()) $("device").value = "fr970";
+        $("seq").value = data[6] + 256 * data[7];
+      }
+      previousCompact = !!watch();
       example = "";
       $("examples").value = "";
       baseline = source.value = text;
@@ -386,17 +474,38 @@ async function read(file, trace) {
     }
   } catch (e) {
     if (rev === revision) message(e.message);
+  } finally {
+    if (reading === rev) reading = -1;
+    if (rev === revision) $("pack").disabled = !compact;
   }
 }
 const decodeFile = new TextDecoder("utf-8", { fatal: true });
 async function boot() {
   const bytes = Uint8Array.from(atob("@@BINARY@@"), (c) => c.charCodeAt(0));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  create = await compile(await new Response(stream).arrayBuffer());
+  const wasm = await WebAssembly.compile(await new Response(stream).arrayBuffer());
+  create = await compile(wasm);
+  codec = new WebAssembly.Instance(wasm).exports;
+  const garmin = element("optgroup");
+  garmin.label = "Garmin · compact";
+  for (const [id, [name, w, h]] of Object.entries(watches)) {
+    sizes[id] = [w, h];
+    garmin.append(new Option(name, id));
+  }
+  $("device").append(garmin);
   $("examples").append(new Option("custom SVG", ""));
   $("examples").firstChild.disabled = true;
   for (const [name, items] of Object.entries({
-    featured: { smile: 1, voyage: 1, gauge: 1, trail: 1, dial: 1, stencil: 1, linked: 1 },
+    featured: {
+      smile: 1,
+      sunrise: 1,
+      voyage: 1,
+      gauge: 1,
+      trail: 1,
+      dial: 1,
+      stencil: 1,
+      linked: 1,
+    },
     ...groups,
   })) {
     const g = element("optgroup");
@@ -407,20 +516,56 @@ async function boot() {
     }
     if (g.children.length) $("examples").append(g);
   }
+  $("compatible").onclick = $("sunrise").onclick = () => {
+    if (!watch()) $("device").value = "fr970";
+    $("seq").value = 1;
+    choose("sunrise");
+  };
+  $("pack").onclick = () =>
+    download((example || "drawing") + ".smile", compact.bytes, "application/octet-stream");
+  $("seq").oninput = () => {
+    load(activeTrace, clock?.ms ?? 0);
+  };
+  function press(x, y) {
+    if (!compact?.ids.length) return;
+    const ids = compact.ids;
+    const key = ids[compact.events.length % ids.length];
+    clock.input(key, 0, x * 3201 + y);
+    showTrace();
+    playing(true);
+  }
+  $("press").onclick = guard(() => press(1600, 1600));
+  screenView.onclick = guard((e) => {
+    if (!compact || watch()[4] === 500) return;
+    const rect = screenView.getBoundingClientRect();
+    const pos = (v, len) =>
+      Math.max(0, Math.min(3200, Math.floor(((v - len / 2) * 3200) / rect.width + 1600)));
+    press(pos(e.clientX - rect.left, rect.width), pos(e.clientY - rect.top, rect.height));
+  });
   $("hostTab").onclick = () => tab(true);
   $("sourceTab").onclick = () => tab(false);
   $("examples").onchange = (e) => choose(e.target.value);
   $("gauge").onclick = () => {
+    if (watch()) $("device").value = "wear";
     choose("gauge");
     $("workspace").scrollIntoView();
   };
   $("reset").onclick = () => {
     revision++;
     source.value = baseline;
-    load(parseTrace(examples[example]?.[1] ?? ""));
+    const original = parseTrace(examples[example]?.[1] ?? "");
+    savedTrace = watch() ? original : [];
+    load(watch() ? [] : original);
   };
   $("compare").onclick = () => comparison($("browserUnit").hidden);
-  for (const id of ["device", "safe", "inset", "zoom"]) $(id).onchange = changeFit;
+  $("device").onchange = () => {
+    if (previousCompact !== !!watch()) {
+      [activeTrace, savedTrace] = [savedTrace, activeTrace];
+      previousCompact = !!watch();
+    }
+    load(activeTrace, clock?.ms ?? 0);
+  };
+  for (const id of ["safe", "inset", "zoom"]) $(id).onchange = changeFit;
   for (const id of ["ink", "mode"]) $(id).onchange = () => load(activeTrace, clock?.ms ?? 0);
   for (const [id, trace] of [
     ["file", false],
@@ -486,7 +631,8 @@ async function boot() {
   $("workspace").hidden = false;
   $("load").hidden = true;
   const requested = location.hash.slice(1);
-  choose(Object.hasOwn(examples, requested) ? requested : "smile");
+  if (requested === "garmin") $("sunrise").click();
+  else choose(Object.hasOwn(examples, requested) ? requested : "smile");
 }
 boot().catch((e) => {
   $("load").textContent = e.message;
