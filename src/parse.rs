@@ -355,6 +355,40 @@ fn path(n: Xml, d: &str) -> Res<Vec<f32>> {
     }
     Ok(p)
 }
+fn view_box(root: Xml) -> Res<([f32; 4], svgtypes::AspectRatio)> {
+    let view: [f32; 4] = numbers(root, attr(root, "viewBox")?)?
+        .try_into()
+        .map_err(|_| err(root, "expected four viewBox numbers"))?;
+    if view[2] < 1. || view[3] < 1. {
+        return Err(err(root, "viewBox dimensions must be >=1"));
+    }
+
+    let value = root
+        .attribute("preserveAspectRatio")
+        .unwrap_or("xMidYMid meet");
+    if value.split_whitespace().count() > 2 || value.starts_with("defer") {
+        return Err(err(root, "unsupported aspect ratio"));
+    }
+    let ratio = value
+        .parse()
+        .map_err(|_| err(root, "invalid preserveAspectRatio"))?;
+    Ok((view, ratio))
+}
+fn in_defs(n: Xml) -> bool {
+    n.ancestors().any(|a| a.has_tag_name("defs"))
+}
+fn reference<'a, 'b>(n: Xml<'a, 'b>) -> Res<Xml<'a, 'b>> {
+    let id = attr(n, "href")?
+        .strip_prefix('#')
+        .ok_or_else(|| err(n, "local reference required"))?;
+    n.document()
+        .root_element()
+        .children()
+        .filter(|c| c.has_tag_name("defs"))
+        .flat_map(|d| d.children())
+        .find(|a| a.attribute("id") == Some(id))
+        .ok_or_else(|| err(n, "missing definition"))
+}
 impl Scene {
     fn visit(&mut self, n: Xml, parent: Option<usize>, depth: usize) -> Res<()> {
         if depth > 12 || self.nodes.len() >= 256 {
@@ -366,7 +400,9 @@ impl Scene {
         let mut p = vec![];
         let coord = |k: &str| number(n, n.attribute(k).unwrap_or("0"), -8192., 8192.);
         let (kind, extra) = match n.tag_name().name() {
-            "g" => (0, "transform"),
+            "g" => (0, ""),
+            "use" => (0, "x y href width height"),
+            "symbol" if in_defs(n) => (0, "viewBox preserveAspectRatio"),
             "circle" => {
                 row[7] = coord("cx")?;
                 row[8] = coord("cy")?;
@@ -422,7 +458,7 @@ impl Scene {
         attrs(
             n,
             &format!(
-                "{extra} fill stroke fill-opacity stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit fill-rule stroke-dasharray stroke-dashoffset"
+                "{extra} transform fill stroke fill-opacity stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit fill-rule stroke-dasharray stroke-dashoffset"
             ),
         )?;
         if let Some(i) = parent {
@@ -476,39 +512,94 @@ impl Scene {
             }
         }
         if let Some(s) = n.attribute("transform") {
-            let args = s
-                .strip_suffix(')')
-                .and_then(|s| s.split_once('('))
-                .ok_or_else(|| err(n, "use one transform per group"))?;
-            let v = numbers(n, args.1)?;
-            let m = match (args.0, v.as_slice()) {
-                ("rotate", [a, x, y]) => {
-                    pivot = Some([*a, *x, *y]);
-                    rotate([*a, *x, *y])
+            let mut combined = ID;
+            for (index, item) in s.trim().split_inclusive(')').enumerate() {
+                let args = item
+                    .trim()
+                    .trim_start_matches(',')
+                    .trim()
+                    .strip_suffix(')')
+                    .and_then(|s| s.split_once('('))
+                    .ok_or_else(|| err(n, "use one transform per group"))?;
+                let v = numbers(n, args.1)?;
+                let m = match (args.0, v.as_slice()) {
+                    ("rotate", [a, x, y]) => {
+                        pivot = Some([*a, *x, *y]);
+                        rotate([*a, *x, *y])
+                    }
+                    ("rotate", [a]) => {
+                        pivot = Some([*a, 0., 0.]);
+                        rotate([*a, 0., 0.])
+                    }
+                    ("translate", [x, y]) => [1., 0., 0., 1., *x, *y],
+                    ("translate", [x]) => [1., 0., 0., 1., *x, 0.],
+                    ("scale", [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, 0., 0., *y, 0., 0.],
+                    ("skewX", [a]) if a.abs() <= 80. => [1., 0., a.to_radians().tan(), 1., 0., 0.],
+                    ("skewY", [a]) if a.abs() <= 80. => [1., a.to_radians().tan(), 0., 1., 0., 0.],
+                    ("matrix", [a, b, c, d, e, f])
+                        if [a, b, c, d].iter().all(|x| x.abs() <= 4.) =>
+                    {
+                        [*a, *b, *c, *d, *e, *f]
+                    }
+                    ("scale", [s]) if s.abs() <= 8. => [*s, 0., 0., *s, 0., 0.],
+                    _ => return Err(err(n, "unsupported transform or arity")),
+                };
+                combined = concat(combined, m);
+                if index > 0 {
+                    pivot = None
                 }
-                ("rotate", [a]) => {
-                    pivot = Some([*a, 0., 0.]);
-                    rotate([*a, 0., 0.])
+                if index >= 8 || combined.iter().any(|v| v.abs() > 65536.) {
+                    return Err(err(n, "transform budget"));
                 }
-                ("translate", [x, y]) => [1., 0., 0., 1., *x, *y],
-                ("translate", [x]) => [1., 0., 0., 1., *x, 0.],
-                ("scale", [x, y]) if x.abs() <= 8. && y.abs() <= 8. => [*x, 0., 0., *y, 0., 0.],
-                ("matrix", [a, b, c, d, e, f]) if [a, b, c, d].iter().all(|x| x.abs() <= 4.) => {
-                    [*a, *b, *c, *d, *e, *f]
-                }
-                ("scale", [s]) if s.abs() <= 8. => [*s, 0., 0., *s, 0., 0.],
-                _ => return Err(err(n, "unsupported transform or arity")),
-            };
-            row[..6].copy_from_slice(&m)
+            }
+            row[..6].copy_from_slice(&combined)
+        }
+        let mut instance = None;
+        if kind == 0 {
+            row[7] = 1.;
+        }
+        if n.has_tag_name("use") {
+            let target = reference(n)?;
+            if in_defs(n) || n.children().any(|c| c.is_element()) {
+                return Err(err(n, "use must be empty and outside defs"));
+            }
+            if target.has_tag_name("symbol") {
+                row[9] = number(n, attr(n, "width")?, 1., 8192.)?;
+                row[10] = number(n, attr(n, "height")?, 1., 8192.)?;
+            } else if n.has_attribute("width") || n.has_attribute("height") {
+                return Err(err(n, "only symbols have instance dimensions"));
+            }
+            let m = concat(
+                row[..6].try_into().unwrap(),
+                [1., 0., 0., 1., coord("x")?, coord("y")?],
+            );
+            row[..6].copy_from_slice(&m);
+            pivot = None;
+            instance = Some(target);
+        }
+        if n.has_tag_name("symbol") {
+            if n.has_attribute("transform") {
+                return Err(err(n, "transform the use instead"));
+            }
+            let (view, ratio) = view_box(n)?;
+            let r = self.nodes[parent.ok_or_else(|| err(n, "symbol needs use"))?].base;
+            row[..6].copy_from_slice(&fit(view, r[9], r[10], ratio));
         }
         let i = self.nodes.len();
         self.nodes.push(Node {
-            id: n.attribute("id").unwrap_or("").into(),
+            id: if in_defs(n) {
+                String::new()
+            } else {
+                n.attribute("id").unwrap_or("").into()
+            },
             parent,
             base: row,
             pivot,
             path: p,
         });
+        if let Some(target) = instance {
+            self.visit(target, Some(i), depth + 1)?
+        }
         for c in n.children().filter(Xml::is_element) {
             if matches!(c.tag_name().name(), "animate" | "animateTransform" | "set") {
                 let t = track(c, i, kind)?;
@@ -524,6 +615,9 @@ impl Scene {
             } else {
                 return Err(err(c, "only animations inside a mark"));
             }
+        }
+        if kind == 0 {
+            self.nodes[i].base[23] = self.nodes.len() as f32
         }
         Ok(())
     }
@@ -569,20 +663,39 @@ pub fn compile(xml: &str) -> Res<Scene> {
     if root.tag_name().name() != "svg" {
         return Err(err(root, "expected svg"));
     }
-    attrs(root, "viewBox")?;
-    let view: [f32; 4] = numbers(root, attr(root, "viewBox")?)?
-        .try_into()
-        .map_err(|_| err(root, "expected four viewBox numbers"))?;
-    if view[2] < 1. || view[3] < 1. {
-        return Err(err(root, "viewBox dimensions must be >=1"));
-    }
+    attrs(root, "viewBox preserveAspectRatio")?;
+    let (view, ratio) = view_box(root)?;
     let mut scene = Scene {
         view,
+        ratio,
         nodes: vec![],
         tracks: vec![],
     };
     for n in root.children().filter(Xml::is_element) {
-        scene.visit(n, None, 1)?
+        if n.has_tag_name("defs") {
+            attrs(n, "")?;
+            for c in n.descendants().skip(1).filter(Xml::is_element) {
+                if !matches!(
+                    c.tag_name().name(),
+                    "symbol"
+                        | "g"
+                        | "rect"
+                        | "line"
+                        | "circle"
+                        | "path"
+                        | "ellipse"
+                        | "polygon"
+                        | "polyline"
+                ) || (c.has_tag_name("symbol") && c.parent() != Some(n))
+                    || c.attributes()
+                        .any(|a| a.name().starts_with("on") || a.namespace().is_some())
+                {
+                    return Err(err(c, "unsupported definition"));
+                }
+            }
+        } else {
+            scene.visit(n, None, 1)?
+        }
     }
     if scene.nodes.is_empty() {
         return Err(err(root, "empty drawing"));

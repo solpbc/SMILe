@@ -16,6 +16,8 @@ final class Model: ObservableObject {
     let cpu = clock()
     var probing = false
     let fixed: Int64
+    let interactive: Bool
+    let load: UInt64
     let origin = ProcessInfo.processInfo.systemUptime
     @Published var tick = 0
     var right = false
@@ -23,13 +25,18 @@ final class Model: ObservableObject {
     var task: Task<Void, Never>?
     init() {
         let args = ProcessInfo.processInfo.environment
-        let url = Bundle.main.url(forResource: args["ART"] ?? "gauge", withExtension: "svg")!
-        player = try! Player(Data(contentsOf: url))
+        let name = args["ART"] ?? "gauge"
+        interactive = ["gauge", "trail", "harbour"].contains(name)
+        let url = Bundle.main.url(forResource: name, withExtension: "svg")!
+        let data = try! Data(contentsOf: url)
+        let start = DispatchTime.now().uptimeNanoseconds
+        player = try! Player(data)
+        load = DispatchTime.now().uptimeNanoseconds - start
         samples.reserveCapacity(180)
         intervals.reserveCapacity(179)
         player.rebuildPaths = bench == "rebuild"
         fixed = Int64(args["MS"] ?? "") ?? -1
-        let file = Bundle.main.url(forResource: "input", withExtension: "txt")!
+        guard let file = Bundle.main.url(forResource: interactive ? "input" : name, withExtension: "txt") else { return }
         for line in try! String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
             let a = line.split(separator: " ")
             let at = Int64(a[0])!
@@ -39,7 +46,8 @@ final class Model: ObservableObject {
     }
     func schedule(_ wake: Int64) {
         task?.cancel()
-        guard fixed < 0 && wake != 0 else { return }
+        guard wake != 0 else { return }
+        if fixed >= 0 && (bench != "fixed" || samples.count >= 25) { return }
         let delay = wake < 0 ? 16 : max(1, wake-now)
         task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(delay)*1_000_000) } catch { return }
@@ -55,7 +63,17 @@ final class Model: ObservableObject {
     }
     func measure(_ start: UInt64, _ wake: Int64) {
         guard let bench else { return }
-        if bench == "probe" {
+        if bench == "fixed" {
+            guard samples.count < 25 else { return }
+            samples.append(DispatchTime.now().uptimeNanoseconds - start)
+            if let prior { intervals.append(start - prior) }
+            prior = start
+            if samples.count == 25 {
+                let result = ["load": [load], "draw": samples, "interval": intervals]
+                let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                try! JSONEncoder().encode(result).write(to: url.appendingPathComponent("metrics.json"), options: .atomic)
+            }
+        } else if bench == "probe" {
             print("ms=\(now) wake=\(wake)")
         } else if samples.count < 180 {
             samples.append(DispatchTime.now().uptimeNanoseconds - start)
@@ -73,7 +91,7 @@ final class Model: ObservableObject {
         fflush(stdout)
     }
     func tap() {
-        guard fixed < 0 else { return }
+        guard fixed < 0 && interactive else { return }
         let t = now
         if bench == "probe" { print("tap=\(t)") }
         right.toggle()
@@ -96,7 +114,7 @@ final class Model: ObservableObject {
                 let start = DispatchTime.now().uptimeNanoseconds
                 let wake = try! model.player.draw(c, model.documentTime, CGSize(width: s, height: s))
                 model.measure(start, wake)
-                model.schedule(phase == .active && model.samples.count < 180 ? wake : 0)
+                model.schedule(phase == .active && model.samples.count < 180 ? (model.bench == "fixed" ? -1 : wake) : 0)
             }.ignoresSafeArea().contentShape(Rectangle()).onTapGesture { model.tap() }
                 .onAppear { model.probe() }
                 .onChange(of: phase) { _, state in

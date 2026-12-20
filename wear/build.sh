@@ -11,6 +11,7 @@ build() {
     "$cc" -Wl,--strip-all -shared -O2 -I. wear/native.c "target/$2/release/libsmile.a" -ldl -lm -llog -Wl,-z,max-page-size=16384 -o "$out/libplayer.so"
 }
 build x86_64 x86_64-linux-android x86_64-linux-android X86_64_LINUX_ANDROID
+if [[ -n "${SIM_ONLY:-}" ]]; then exec gradle --console plain :wear:assembleDebug; fi
 build arm64-v8a aarch64-linux-android aarch64-linux-android AARCH64_LINUX_ANDROID
 build armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi ARMV7_LINUX_ANDROIDEABI
 gradle --console plain :wear:assembleDebug :wear:assembleRelease :wear:assembleBenchmark

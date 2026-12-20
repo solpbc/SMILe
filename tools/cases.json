@@ -1,0 +1,69 @@
+{
+  "demos": {
+    "gauge": [
+      0,
+      1060,
+      1090,
+      1271
+    ],
+    "trail": [
+      0,
+      1060,
+      1090,
+      1271
+    ],
+    "harbour": [
+      0,
+      1060,
+      1090,
+      1271
+    ]
+  },
+  "geometry": {
+    "circle": [
+      0
+    ],
+    "ellipse": [
+      0
+    ],
+    "rounded": [
+      0
+    ],
+    "line": [
+      0
+    ],
+    "polygon": [
+      0
+    ],
+    "polyline": [
+      0
+    ],
+    "curves": [
+      0
+    ],
+    "arc": [
+      0
+    ],
+    "skew": [
+      0
+    ],
+    "matrix": [
+      0
+    ],
+    "use": [
+      0
+    ],
+    "symbol": [
+      0
+    ],
+    "align": [
+      0
+    ],
+    "stretch": [
+      0
+    ],
+    "slice": [
+      0
+    ]
+  }
+}

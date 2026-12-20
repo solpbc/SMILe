@@ -3,6 +3,8 @@ install:
 	cargo fetch --locked
 test:
 	cargo test --locked
+	python3 tools/cases.py
+	cargo run --quiet --locked --bin check -- art/*.svg
 ci:
 	cargo fmt --check
 	cargo clippy --locked --all-targets -- -D warnings

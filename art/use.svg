@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <g id="mark">
+  <circle id="dot" r="32"/>
+  </g>
+  </defs>
+  <use href="#mark" x="55" y="75" fill="#ff9955"/>
+  <use href="#mark" x="145" y="125" fill="#99ff66"/>
+</svg>

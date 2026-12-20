@@ -75,20 +75,38 @@ public final class Player implements AutoCloseable {
         alive();
         long wake=sample(handle,ms,w,h);
         if (wake < -1) throw new IllegalArgumentException(error(handle));
-        for (int i=0; i<paths.length; ++i) {
+        render(c,0,paths.length);
+        return wake;
+    }
+    private void render(Canvas c,int first,int end) {
+        for (int i=first; i<end; ++i) {
             int j=i*24, kind=(int)rows.get(j+6);
-            if (kind==0) continue;
+
             if (kind==2 && rebuildPaths) {
                 paths[i]=path(buffer(i));
                 if (rows.get(j+18)==1) paths[i].setFillType(Path.FillType.EVEN_ODD);
             }
             float x=rows.get(j+7), y=rows.get(j+8), r=rows.get(j+9);
             float b=rows.get(j+10);
-            if (kind!=2 && (r==0 || (kind!=1 && b==0))) continue;
+            if (kind!=0 && kind!=2 && (r==0 || (kind!=1 && b==0))) continue;
             m[0]=rows.get(j); m[3]=rows.get(j+1);
             m[1]=rows.get(j+2); m[4]=rows.get(j+3);
             m[2]=rows.get(j+4); m[5]=rows.get(j+5);
             matrix.setValues(m);
+            if (kind==0) {
+                int limit=(int)rows.get(j+23);
+                c.save();
+                if (r>0) {
+                    clip.rewind();
+                    clip.addRect(0,0,r,b,Path.Direction.CW);
+                    clip.transform(matrix);
+                    c.clipPath(clip);
+                }
+                render(c,i+1,limit);
+                c.restore();
+                i=limit-1;
+                continue;
+            }
             c.save();
             c.concat(matrix);
             for (int a=11;a<=13;a+=2) {
@@ -123,7 +141,7 @@ public final class Player implements AutoCloseable {
             }
             c.restore();
         }
-        return wake;
     }
+    private final Path clip=new Path();
     @Override public void close() { if (handle!=0) release(handle); handle=0; }
 }

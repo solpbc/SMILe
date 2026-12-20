@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sol pbc
 """Capture one local simulator or emulator. Run from the repository root."""
-import hashlib
+import json
+from cases import select, receipt, trace, digest
 import pathlib
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import time
 import zipfile
 
 side, device, *scenes = sys.argv[1:]
-assert side in ("wear", "apple") and scenes
+assert side in ("wear", "apple")
 out = pathlib.Path("captures")
 out.mkdir(exist_ok=True)
 app = "org.solpbc.smile"
@@ -26,7 +27,8 @@ def bundled(name):
         return apk.read("assets/"+name)
 
 
-for name in ["input.txt"]+[s+".svg" for s in scenes]:
+scenes = dict(select(scenes))
+for name in [trace(s).name for s in scenes if trace(s)]+[s+".svg" for s in scenes]:
     if bundled(name)!=pathlib.Path("art",name).read_bytes():
         raise ValueError("Rebuild after changing "+name)
 
@@ -37,20 +39,33 @@ else:
     tool = ["adb", "-s", device]
     run("install", "-r", "wear/build/outputs/apk/debug/wear-debug.apk")
 
-for scene in scenes:
-    for ms in (0, 1060, 1090, 1271):
+if side == "apple":
+    binary = pathlib.Path("target/apple/Build/Products/Release-watchsimulator/Demo.app/Demo")
+    root = subprocess.check_output(tool+["get_app_container",device,app,"data"],text=True).strip()
+    metrics = pathlib.Path(root,"Documents/metrics.json")
+else:
+    binary = pathlib.Path("wear/build/outputs/apk/debug/wear-debug.apk")
+build = digest(binary)
+(out/f"{side}.build").write_text(build)
+for scene, times in scenes.items():
+    for ms in times:
         path = out / f"{scene}-{ms}-{side}.png"
         if side == "apple":
+            metrics.unlink(missing_ok=True)
             run("launch", "--terminate-running-process", device, app,
-                env=dict(__import__("os").environ, SIMCTL_CHILD_ART=scene, SIMCTL_CHILD_MS=str(ms)))
+                env=dict(__import__("os").environ, SIMCTL_CHILD_BENCH="fixed", SIMCTL_CHILD_ART=scene, SIMCTL_CHILD_MS=str(ms)))
             time.sleep(2)
+            stats = json.loads(metrics.read_text())
             run("io", device, "screenshot", str(path))
         else:
+            run("shell","run-as",app,"rm","-f","files/metrics.json")
             run("shell", "am", "start", "-W", "-S", "-n", app+"/.Demo",
-                "--es", "art", scene, "--el", "ms", str(ms))
-            time.sleep(1)
+                "--es","bench","fixed","--es", "art", scene, "--el", "ms", str(ms))
+            time.sleep(1.5)
+            stats = json.loads(subprocess.check_output(tool+["exec-out","run-as",app,"cat","files/metrics.json"]))
             with path.open("wb") as f:
                 run("exec-out", "screencap", "-p", stdout=f)
-        data = bundled(scene+".svg") + bundled("input.txt")
-        path.with_suffix(".sha").write_text(hashlib.sha256(data).hexdigest())
-        print(path, device, hashlib.sha256(path.read_bytes()).hexdigest())
+        info = receipt(path,scene,ms)
+        info.update(build=build,stats=stats)
+        path.with_suffix(".json").write_text(json.dumps(info))
+        print(path, device, info["image"])

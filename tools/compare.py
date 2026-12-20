@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sol pbc
 """Compare fixed native crops with paused browser SMIL."""
-import hashlib
+import json
+from cases import select, receipt, trace, groups
 from pathlib import Path
 import sys
 import numpy as np
@@ -9,25 +10,30 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 dest = Path("captures")
-trace = Path("art/input.txt").read_text()
+
 script = """([trace,ms])=>{
 const svg=document.querySelector('svg');
 svg.pauseAnimations();svg.setCurrentTime(0);
 for (const line of trace.trim().split('\\n')){
+ if (!line) continue;
  const [t,id,k,value]=line.split(' ');
  if (+t>ms) break;
  svg.setCurrentTime(+t/1000);
  const target=document.getElementById(id);
  if (+k===0) target.beginElement();
- else target.setAttribute('transform','rotate('+value+' 100 100)');
+ else if (+k===1) target.setAttribute('transform','rotate('+value+' 100 100)');
+ else throw Error('unsupported input '+k);
 }
 svg.setCurrentTime(ms/1000);
-return document.getElementById('ping').parentNode.r.animVal.value;
+return document.getElementById('ping')?.parentNode.r.animVal.value;
 }"""
 
 
 def errors(scene, crop, original):
     diff=np.abs(np.asarray(crop,dtype=float)-np.asarray(original))
+    if scene not in groups["demos"]:
+        a,b=[np.asarray(im.resize((60,60), Image.Resampling.BOX), dtype=float) for im in (crop,original)]
+        return diff.mean(),np.abs(a-b).reshape(10,6,10,6,3).mean(axis=(1,3,4)).max()
     x,z=(234,108) if scene=="gauge" else (256,191) if scene=="trail" else (180,180)
     return diff.mean(),diff[z-22:z+22,x-22:x+22].mean()
 
@@ -36,14 +42,14 @@ def accepted(mean, local):
     return mean<8 and local<20
 
 
-def check(browser, scene):
+def check(browser, scene, times):
     xml = Path('art',scene+'.svg').read_text()
-    key = hashlib.sha256((xml+trace).encode()).hexdigest()
-    sheet = Image.new('RGB',(3*360,4*360))
-    for y,ms in enumerate((0,1060,1090,1271)):
+    events=trace(scene).read_text() if trace(scene) else ""
+    sheet = Image.new('RGB',(3*360,len(times)*360))
+    for y,ms in enumerate(times):
         page=browser.new_page(viewport={"width":360,"height":360})
         page.set_content('<style>body{margin:0;background:black}svg{width:100%;height:100%}</style>'+xml)
-        radius=page.evaluate(script,[trace,ms])
+        radius=page.evaluate(script,[events,ms])
         if scene=="trail":
             assert abs(radius-[2,12,6,2][y])<0.01,(ms,radius)
         if scene=="gauge":
@@ -55,7 +61,13 @@ def check(browser, scene):
         sheet.paste(original,(0,y*360))
         for col,side in enumerate(("apple","wear"),1):
             path=dest/f"{scene}-{ms}-{side}.png"
-            assert path.with_suffix(".sha").read_text()==key
+            info=json.loads(path.with_suffix(".json").read_text())
+            assert info.pop("build")== (dest/f"{side}.build").read_text()
+            stats=info.pop("stats")
+            assert info==receipt(path,scene,ms), f"stale capture {path}"
+            assert len(stats["draw"])==25 and len(stats["interval"])==24
+            p95=np.percentile(stats["draw"][1:],95)/1e6
+            assert p95 < 1000/30,(path,p95)
             image=Image.open(path).convert("RGB")
             w,h=image.size
             s=(min(w,h)*4//5) if side=="wear" else min(w,h)//2*4//5*2
@@ -63,7 +75,8 @@ def check(browser, scene):
             crop=image.crop((a,b,a+s,b+s)).resize((360,360),Image.Resampling.LANCZOS)
             sheet.paste(crop,(col*360,y*360))
             mean,local=errors(scene,crop,original)
-            print(scene,ms,side,round(mean,3),round(local,3),radius)
+            print(scene,ms,side,round(mean,3),round(local,3),"load/draw95 ms",round(stats["load"][0]/1e6,3),round(p95,3))
+            assert not accepted(*errors(scene,Image.new("RGB",crop.size),original)), "blank control passed"
             assert accepted(mean, local),(path,mean,local)
             if scene=="gauge" and ms==1090:
                 stale=sheet.crop((col*360,360,(col+1)*360,720))
@@ -73,7 +86,6 @@ def check(browser, scene):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=__import__("os").environ.get("CHROME"))
-    assert sys.argv[1:]
-    for scene in sys.argv[1:]:
-        check(browser,scene)
+    for scene,times in select(sys.argv[1:]):
+        check(browser,scene,times)
     browser.close()

@@ -155,7 +155,35 @@ impl Track {
     }
 }
 
+fn fit([x, y, w, h]: [f32; 4], width: f32, height: f32, ratio: svgtypes::AspectRatio) -> Matrix {
+    use svgtypes::Align::*;
+    let (mut a, mut b) = (width / w, height / h);
+    if ratio.align != None {
+        a = if ratio.slice { a.max(b) } else { a.min(b) };
+        b = a;
+    }
+    let dx = match ratio.align {
+        XMinYMin | XMinYMid | XMinYMax => 0.,
+        XMaxYMin | XMaxYMid | XMaxYMax => 1.,
+        _ => 0.5,
+    };
+    let dy = match ratio.align {
+        XMinYMin | XMidYMin | XMaxYMin => 0.,
+        XMinYMax | XMidYMax | XMaxYMax => 1.,
+        _ => 0.5,
+    };
+    [
+        a,
+        0.,
+        0.,
+        b,
+        (width - a * w) * dx - x * a,
+        (height - b * h) * dy - y * b,
+    ]
+}
+
 pub struct Scene {
+    ratio: svgtypes::AspectRatio,
     view: [f32; 4],
     nodes: Vec<Node>,
     tracks: Vec<Track>,
@@ -327,16 +355,7 @@ impl Player {
                 t.apply(&mut self.frame[t.node], value)
             }
         }
-        let [x, y, w, h] = self.scene.view;
-        let s = (width / w).min(height / h);
-        let viewport = [
-            s,
-            0.,
-            0.,
-            s,
-            (width - s * w) * 0.5 - x * s,
-            (height - s * h) * 0.5 - y * s,
-        ];
+        let viewport = fit(self.scene.view, width, height, self.scene.ratio);
         for (i, n) in self.scene.nodes.iter().enumerate() {
             let parent = n
                 .parent

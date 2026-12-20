@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+  <symbol id="star" viewBox="0 0 40 40">
+  <polygon points="20 -10 28 12 50 12 32 25 40 45 20 33 0 45 8 25 -10 12 12 12"/>
+  </symbol>
+  </defs>
+  <use href="#star" width="70" height="70" x="20" y="30" fill="#ffcc55"/>
+  <use href="#star" x="105" y="85" width="78" height="95" fill="#aaff99"/>
+</svg>

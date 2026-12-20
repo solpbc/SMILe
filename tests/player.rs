@@ -242,3 +242,30 @@ fn bound_before_path_expansion() {
         assert!(Scene::parse(&xml(&format!("<path d='{d}'/>"))).is_err())
     }
 }
+
+#[test]
+fn instance_scope_and_limits() {
+    let scene = Scene::parse(include_str!("../art/use.svg")).unwrap();
+    let mut p = scene.player();
+    assert!(
+        p.advance(0, 200., 200., &[event(0, "dot", Change::FillOpacity(0.))])
+            .is_err()
+    );
+    p.advance(0, 200., 200., &[]).unwrap();
+    assert_eq!(p.rows()[2][4], 55.);
+    assert_eq!(p.rows()[5][4], 145.);
+    assert_ne!(p.rows()[2][11], p.rows()[5][11]);
+    for bad in [
+        "<use href='#missing'/>",
+        "<defs><g id='x'><use href='#x'/></g></defs><use href='#x'/>",
+        "<defs><symbol id='x' viewBox='0 0 0 0'/></defs><use href='#x' width='5' height='5'/>",
+        "<defs><circle id='a' r='3'/></defs><use href='other.svg#a'/>",
+        &format!(
+            "<defs><g id='x'>{}</g></defs>{}",
+            "<circle r='1'/>".repeat(32),
+            "<use href='#x'/>".repeat(8)
+        ),
+    ] {
+        assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
+    }
+}

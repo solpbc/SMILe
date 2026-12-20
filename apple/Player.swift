@@ -65,10 +65,24 @@ final class Player {
         if wake < -1 { throw Failure(reason: String(cString: smile_error(handle))) }
         var n: UInt32 = 0
         let rows = smile_span(handle, -1, &n)!
-        for index in paths.indices {
+        func render(_ context: GraphicsContext, _ range: Range<Int>) {
+        var next = range.lowerBound
+        while next < range.upperBound {
+            let index = next
+            next += 1
             let row = rows.advanced(by: index*24)
             func f(_ i: Int) -> CGFloat { CGFloat(row[i]) }
-            if row[6] == 0 { continue }
+            if row[6] == 0 {
+                var group = context
+                if row[9] > 0 {
+                    let box = CGRect(x: 0, y: 0, width: f(9), height: f(10))
+                    group.clip(to: Path(box).applying(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5))))
+                }
+                let end = Int(row[23])
+                render(group, next..<end)
+                next = end
+                continue
+            }
             var c = context
             c.concatenate(CGAffineTransform(a: f(0), b: f(1), c: f(2), d: f(3), tx: f(4), ty: f(5)))
             let x = f(7), y = f(8), r = f(9)
@@ -95,6 +109,8 @@ final class Player {
                     miterLimit: f(22), dash: row[19] > 0 ? [f(19), f(20)] : [], dashPhase: f(21)))
             }
         }
+        }
+        render(context, paths.indices)
         return wake
     }
 }

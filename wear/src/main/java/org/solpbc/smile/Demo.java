@@ -17,14 +17,22 @@ public class Demo extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         String file=getIntent().getStringExtra("art");
+        if (file==null) file="gauge";
+        boolean interactive=file.equals("gauge") || file.equals("harbour") || file.equals("trail");
+        String trace=interactive?"input.txt":file+".txt";
+        long load;
         fixed=getIntent().getLongExtra("ms",-1);
-        try (InputStream xml=getAssets().open((file==null?"gauge":file)+".svg");
-             Scanner lines=new Scanner(getAssets().open("input.txt"))) {
+        try (InputStream xml=getAssets().open(file+".svg");
+             Scanner lines=(java.util.Arrays.asList(getAssets().list("")).contains(trace)?
+                 new Scanner(getAssets().open(trace)):new Scanner("")).useLocale(java.util.Locale.ROOT)) {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             byte[] chunk=new byte[4096];
             int n;
             while ((n=xml.read(chunk))!=-1) bytes.write(chunk,0,n);
-            player=new Player(bytes.toByteArray());
+            byte[] source=bytes.toByteArray();
+            long begin=System.nanoTime();
+            player=new Player(source);
+            load=System.nanoTime()-begin;
             while (lines.hasNextLong()) {
                 long at=lines.nextLong();
                 if (at>fixed) break;
@@ -50,7 +58,19 @@ public class Demo extends Activity {
                 boolean timing="cached".equals(bench) || "rebuild".equals(bench);
                 long wake=player.draw(c,timing?frames*16L:ms,s,s);
                 if (bench!=null) {
-                    if ("probe".equals(bench)) {
+                    if ("fixed".equals(bench)) {
+                        if (frames>=25) return;
+                        samples[frames]=System.nanoTime()-start;
+                        if (frames>0) intervals[frames-1]=start-prior;
+                        prior=start;
+                        if (++frames<25) postInvalidateOnAnimation();
+                        else try (FileWriter out=new FileWriter(new File(getFilesDir(),"metrics.json"))) {
+                            out.write("{\"load\":["+load+"],\"draw\":"+
+                                java.util.Arrays.toString(java.util.Arrays.copyOf(samples,25))+
+                                ",\"interval\":"+java.util.Arrays.toString(java.util.Arrays.copyOf(intervals,24))+"}");
+                        } catch(IOException e) { throw new IllegalStateException(e); }
+                        return;
+                    } else if ("probe".equals(bench)) {
                         android.util.Log.i("SMILe","ms="+ms+" wake="+wake);
                     } else {
                         if (frames>=samples.length) return;
@@ -77,7 +97,7 @@ public class Demo extends Activity {
             }
         };
         surface.setOnClickListener(v->{
-            if (fixed>=0) return;
+            if (fixed>=0 || !interactive) return;
             long now=SystemClock.uptimeMillis()-origin;
             if ("probe".equals(bench)) android.util.Log.i("SMILe","tap="+now);
             right=!right;
