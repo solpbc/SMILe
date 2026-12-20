@@ -13,7 +13,7 @@ build() {
 build x86_64 x86_64-linux-android x86_64-linux-android X86_64_LINUX_ANDROID
 if [[ -n "${SIM_ONLY:-}" ]]; then
     gradle --console plain :library:assembleRelease
-    gradle --console plain :wear:assembleDebug
+    gradle --console plain :wear:assembleDebug :wear:assembleBenchmark
     exec python3 tools/cases.py wear
 fi
 build arm64-v8a aarch64-linux-android aarch64-linux-android AARCH64_LINUX_ANDROID

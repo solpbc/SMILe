@@ -907,6 +907,8 @@ pub fn compile(xml: &str) -> Res<Scene> {
         let mut norm = (m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs());
         if !node.id.is_empty() && m[6] == 0. {
             norm = norm.max(8.)
+        } else if !node.id.is_empty() && node.pivot.is_some() {
+            norm = norm.max(2.)
         }
         for track in scene.tracks.iter().filter(|t| t.node == i && t.slot == 0) {
             norm = norm.max(match track.target {

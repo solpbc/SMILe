@@ -482,6 +482,14 @@ fn definitions_are_checked_even_if_unused() {
 }
 #[test]
 fn transforms_compose_within_budget() {
+    let outer = "<g transform='scale(8)'>".repeat(5);
+    let inner = "</g>".repeat(5);
+    for angle in [0, 45] {
+        let data = format!(
+            "{outer}<g transform='scale(2)'><circle id='needle' transform='rotate({angle})' r='1'/></g>{inner}"
+        );
+        assert!(Scene::parse(&xml(&data)).is_err());
+    }
     let nested = |open: &str, count| {
         xml(&format!(
             "{}<circle r='1'/>{}",
