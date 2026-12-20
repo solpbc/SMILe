@@ -115,7 +115,7 @@ pub(super) fn live(n: Xml) -> bool {
 }
 fn add(scene: &mut Scene, n: Xml, base: Row) -> Res<usize> {
     let index = scene.nodes.len();
-    if index >= 256 {
+    if index >= MAX_NODES {
         return Err(err(n, "budget: reduce marks or gradient stops"));
     }
     scene.nodes.push(Node {

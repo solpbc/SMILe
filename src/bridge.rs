@@ -215,6 +215,7 @@ unsafe extern "C" fn smile_queue(
         14 => Change::Height(v),
         15 => Change::StrokeWidth(v),
         16 => Change::End,
+        17 => Change::ScaleLocal(v),
         _ => return h.fail("unknown event"),
     };
     h.queue.push(Queued { id, at, change });

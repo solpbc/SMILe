@@ -58,7 +58,7 @@ fn both_modes_enforce_safety_before_dropping_content() {
         "<unknown>",
         "<g transform='scale(9)'/>",
         &"<other/>".repeat(65),
-        &"<circle/>".repeat(256),
+        &"<circle/>".repeat(384),
     ] {
         for opts in [LOOSE, Options::default()] {
             assert!(

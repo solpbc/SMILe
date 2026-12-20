@@ -95,7 +95,7 @@ pub(super) fn compile(scene: &mut Scene, n: Xml, parent: Option<usize>) -> Res<(
         }
         return Ok(());
     }
-    if scene.nodes.len() >= 256 {
+    if scene.nodes.len() >= MAX_NODES {
         return Err(err(n, "budget: reduce marks"));
     }
     if n.children().any(|c| c.is_element()) {

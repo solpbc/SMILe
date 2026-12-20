@@ -674,7 +674,7 @@ fn reference<'a, 'b>(n: Xml<'a, 'b>) -> Res<Xml<'a, 'b>> {
 }
 impl Scene {
     fn visit(&mut self, n: Xml, parent: Option<usize>, depth: usize) -> Res<()> {
-        if depth > 12 || self.nodes.len() >= 256 {
+        if depth > 12 || self.nodes.len() >= MAX_NODES {
             return Err(err(n, "budget: reduce nesting or marks"));
         }
         for key in ["mask", "clip-path"] {
@@ -722,7 +722,7 @@ impl Scene {
         Ok(())
     }
     fn vector(&mut self, n: Xml, parent: Option<usize>, depth: usize, clipped: bool) -> Res<()> {
-        if depth > 12 || self.nodes.len() >= 256 {
+        if depth > 12 || self.nodes.len() >= MAX_NODES {
             return Err(err(n, "budget: reduce marks or nesting"));
         }
         let mut row = [0.; 24];
@@ -914,7 +914,7 @@ impl Scene {
                 row[..6].copy_from_slice(&fit(view, r[9], r[10], ratio));
             }
         }
-        if self.nodes.len() >= 256 {
+        if self.nodes.len() >= MAX_NODES {
             return Err(err(n, "budget: reduce marks"));
         }
         let i = self.nodes.len();
@@ -1121,7 +1121,7 @@ pub fn compile(xml: &str, options: Options) -> Res<Scene> {
     }
     // Bound the product of the infinity norms of all ancestor linear
     // transforms, allowing for animation and any legal future host input.
-    let mut bounds = [1f32; 256];
+    let mut bounds = [1f32; MAX_NODES];
     for (i, node) in scene.nodes.iter().enumerate() {
         let m = &node.base;
         let mut norm = (m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs());

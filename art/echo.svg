@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <radialGradient id="tint">
+      <stop offset="0" stop-color="#fc5c55"/>
+      <stop offset=".45" stop-color="#fc5c55" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#fc5c55" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="200" height="200" fill="#102034"/>
+  <g id="row" transform="translate(100 100)">
+    <circle cx="-60" r="10" fill="url(#tint)">
+      <animate id="play" attributeName="r" values="10;42;10" dur="800ms" begin="indefinite"/>
+    </circle>
+    <circle r="10" fill="url(#tint)">
+      <animate attributeName="r" values="10;42;10" dur="800ms" begin="play.begin+250ms"/>
+    </circle>
+    <circle cx="60" r="10" fill="url(#tint)">
+      <animate attributeName="r" values="10;42;10" dur="800ms" begin="play.begin+500ms"/>
+    </circle>
+  </g>
+</svg>

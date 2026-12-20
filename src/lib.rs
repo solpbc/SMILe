@@ -4,6 +4,7 @@ mod bridge;
 mod parse;
 use std::sync::Arc;
 
+const MAX_NODES: usize = 384;
 pub type Row = [f32; 24];
 type Matrix = [f32; 6];
 type Value = [f32; 3];
@@ -90,7 +91,7 @@ struct Track {
     link: Option<(String, bool, i64)>,
     location: String,
     period: Option<i64>,
-    manual: Option<usize>,
+    manual: Option<(usize, i64)>,
     dur: i64,
     span: i64,
     active_span: i64,
@@ -100,6 +101,31 @@ struct Track {
 impl Track {
     fn active(&self, age: i64) -> bool {
         age >= 0 && age < self.active_span
+    }
+    // Use the same transition for capacity checks and accepted input.
+    fn trigger(&self, e: &Input, start: &mut Option<i64>, stop: &mut Option<i64>) -> bool {
+        match e.change {
+            Change::Begin
+                if start.is_none_or(|at| match self.restart {
+                    Restart::Always => true,
+                    Restart::Never => false,
+                    Restart::Inactive => stop.is_some() || !self.active(e.at - at),
+                }) =>
+            {
+                *stop = None;
+                *start = Some(e.at);
+                return true;
+            }
+            Change::End if stop.is_none() => {
+                if let Some(at) = *start
+                    && self.active(e.at - at)
+                {
+                    *stop = Some(e.at - at)
+                }
+            }
+            _ => {}
+        }
+        false
     }
     fn eval(&self, age: i64, span: i64) -> Option<Value> {
         if age >= span && !self.freeze {
@@ -267,6 +293,7 @@ pub enum Change {
     Height(f32),
     StrokeWidth(f32),
     End,
+    ScaleLocal(f32),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
@@ -289,6 +316,7 @@ pub struct Player {
     starts: Vec<Option<i64>>,
     stops: Vec<Option<i64>>,
     labels: Vec<(usize, String)>,
+    delayed: Vec<(usize, std::collections::VecDeque<i64>)>,
     now: i64,
 }
 impl Scene {
@@ -345,6 +373,13 @@ impl Scene {
                 .filter(|(_, n)| !n.text.is_empty())
                 .map(|(i, n)| (i, n.text.clone()))
                 .collect(),
+            delayed: self
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.manual.is_some_and(|(_, delay)| delay > 0))
+                .map(|(i, _)| (i, std::collections::VecDeque::with_capacity(64)))
+                .collect(),
             now: 0,
         }
     }
@@ -388,6 +423,9 @@ impl Player {
         self.frame.copy_from_slice(&self.base);
         for (i, text) in &mut self.labels {
             text.clone_from(&self.scene.nodes[*i].text)
+        }
+        for (_, pending) in &mut self.delayed {
+            pending.clear()
         }
         self.stops.fill(None);
         self.now = 0
@@ -451,7 +489,11 @@ impl Player {
         let kind = n.base[6] as u8;
         let mark = (1..=4).contains(&kind);
         let slot = match e.change {
-            Change::Scale(v) if kind == 0 && n.base[9] == 0. && v.abs() <= 8. => 0,
+            Change::Scale(v) | Change::ScaleLocal(v)
+                if kind == 0 && n.base[9] == 0. && v.abs() <= 8. =>
+            {
+                0
+            }
             Change::TranslateX(v) | Change::TranslateY(v)
                 if kind == 0 && n.base[9] == 0. && v.abs() <= 8192. =>
             {
@@ -463,6 +505,17 @@ impl Player {
             Change::Radius(v) if kind == 1 && (0.0..=8192.).contains(&v) => 9,
             Change::Width(v) if kind == 4 && (0.0..=8192.).contains(&v) => 9,
             Change::Height(v) if kind == 4 && (0.0..=8192.).contains(&v) => 10,
+            Change::Fill(v) if kind == 11 && v <= 0xffffff => {
+                if self
+                    .scene
+                    .tracks
+                    .iter()
+                    .any(|t| t.slot == 11 && (i + 1..n.base[23] as usize).contains(&t.node))
+                {
+                    return Err("gradient stop color already animated");
+                }
+                return Ok(i);
+            }
             Change::Fill(v) if (mark || kind == 6 || kind == 12) && v <= 0xffffff => 11,
             Change::Stroke(v) if mark && v <= 0xffffff => 13,
             Change::StrokeWidth(v) if mark && (0.0..=256.).contains(&v) => 15,
@@ -510,33 +563,56 @@ impl Player {
             *dest = self.resolve(*e)?;
             prev = e.at
         }
+        // Validate before touching either the pending clocks or the pose.
+        // Only accepted starts reserve a place in a delayed queue.
+        for (j, pending) in &self.delayed {
+            let (source, delay) = self.scene.tracks[*j].manual.unwrap();
+            if pending.len() + batch.len() > 64 {
+                let future = pending.iter().filter(|&&at| at > time).count();
+                let (mut start, mut stop) = (self.starts[source], self.stops[source]);
+                let mut added = 0;
+                for (e, i) in batch.iter().zip(ids) {
+                    if i == source
+                        && self.scene.tracks[source].trigger(e, &mut start, &mut stop)
+                        && e.at + delay > time
+                    {
+                        added += 1;
+                    }
+                }
+                if future + added > 64 {
+                    return Err("too many outstanding delayed starts");
+                }
+            }
+        }
+        for (j, pending) in &mut self.delayed {
+            while pending.front().is_some_and(|&start| start <= time) {
+                self.starts[*j] = pending.pop_front()
+            }
+        }
         for (e, i) in batch.iter().zip(ids) {
             match e.change {
-                Change::Begin => {
-                    let t = &self.scene.tracks[i];
-                    if self.starts[i].is_none_or(|start| match t.restart {
-                        Restart::Always => true,
-                        Restart::Never => false,
-                        Restart::Inactive => self.stops[i].is_some() || !t.active(e.at - start),
-                    }) {
-                        self.stops[i] = None;
-                        self.starts[i] = Some(e.at);
+                Change::Begin | Change::End => {
+                    if self.scene.tracks[i].trigger(e, &mut self.starts[i], &mut self.stops[i]) {
                         for (j, child) in self.scene.tracks.iter().enumerate() {
-                            if child.manual == Some(i) {
+                            if child.manual == Some((i, 0)) {
                                 self.starts[j] = Some(e.at)
+                            }
+                        }
+                        for (j, pending) in &mut self.delayed {
+                            let (source, delay) = self.scene.tracks[*j].manual.unwrap();
+                            if source == i {
+                                let start = e.at + delay;
+                                if start <= time {
+                                    self.starts[*j] = Some(start)
+                                } else {
+                                    pending.push_back(start)
+                                }
                             }
                         }
                     }
                 }
-                Change::End => {
-                    if let Some(start) = self.starts[i]
-                        && self.scene.tracks[i].active(e.at - start)
-                        && self.stops[i].is_none()
-                    {
-                        self.stops[i] = Some(e.at - start)
-                    }
-                }
                 Change::Scale(v) => self.base[i][..6].copy_from_slice(&[v, 0., 0., v, 0., 0.]),
+                Change::ScaleLocal(v) => self.base[i][..4].copy_from_slice(&[v, 0., 0., v]),
                 Change::TranslateX(v) => self.base[i][4] = v,
                 Change::TranslateY(v) => self.base[i][5] = v,
                 Change::X(v) | Change::Opacity(v) => self.base[i][7] = v,
@@ -544,6 +620,12 @@ impl Player {
                 Change::Radius(v) | Change::Width(v) => self.base[i][9] = v,
                 Change::Height(v) => self.base[i][10] = v,
                 Change::StrokeWidth(v) => self.base[i][15] = v,
+                Change::Fill(v) if self.base[i][6] == 11. => {
+                    let end = self.base[i][23] as usize;
+                    for stop in &mut self.base[i + 1..end] {
+                        stop[11] = v as f32
+                    }
+                }
                 Change::Fill(v) => self.base[i][11] = v as f32,
                 Change::Stroke(v) => self.base[i][13] = v as f32,
                 Change::Rotate(angle) => {
@@ -556,7 +638,12 @@ impl Player {
         }
         self.now = time;
         self.frame.copy_from_slice(&self.base);
-        let mut wake = Wake::Idle;
+        let mut wake = self
+            .delayed
+            .iter()
+            .filter_map(|(_, q)| q.front().copied())
+            .min()
+            .map_or(Wake::Idle, Wake::At);
         for ((t, start), stop) in self.scene.tracks.iter().zip(&self.starts).zip(&self.stops) {
             let Some(start) = *start else { continue };
             let mut age = time - start;

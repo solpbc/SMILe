@@ -30,9 +30,12 @@ for (const line of trace.trim().split('\\n')){
    const pivot=target.getAttribute('transform').match(/rotate[(][^ ,)]+(.*)[)]/)[1];
    target.setAttribute('transform','rotate('+value+pivot+')');
  } else if (+k===4) target.setAttribute('transform','scale('+value+')');
- else if (+k===5 || +k===6) {
+ else if (+k===8 && ['linearGradient','radialGradient'].includes(target.localName)) {
+   for (const stop of target.children)
+     stop.setAttribute('stop-color','#'+(+value).toString(16).padStart(6,'0'));
+ } else if (+k===5 || +k===6 || +k===17) {
    const m=target.transform.baseVal.consolidate()?.matrix || svg.createSVGMatrix();
-   m[+k===5?'e':'f']=+value;
+   if (+k===17) {m.a=m.d=+value; m.b=m.c=0;} else m[+k===5?'e':'f']=+value;
    target.transform.baseVal.initialize(svg.createSVGTransformFromMatrix(m));
  } else if (+k===16) target.endElement();
  else {

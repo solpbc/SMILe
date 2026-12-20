@@ -77,10 +77,10 @@ fn plan(tracks: &mut [Track]) -> Result<(), (usize, String)> {
         if parent.begin.is_none()
             && parent.link.is_none()
             && !end
-            && *delay == 0
+            && *delay >= 0
             && t.begin.is_none()
         {
-            manual[i] = Some(j);
+            manual[i] = Some((j, *delay));
             continue;
         }
         if (parent.begin.is_none() && parent.link.is_none())

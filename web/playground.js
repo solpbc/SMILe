@@ -251,7 +251,7 @@ function controls(probe, events) {
             ? [-180, 180, 1]
             : [2, 3, 7].includes(k)
               ? [0, 1, 0.01]
-              : k === 4
+              : k === 4 || k === 17
                 ? [0, 4, 0.01]
                 : k >= 12
                   ? [0, 256, 1]
@@ -262,7 +262,7 @@ function controls(probe, events) {
         value.setAttribute("aria-label", id + " value");
         Object.assign(slider, { min, max, step });
         value.step = "any";
-        value.value = slider.value = [2, 3, 4, 7].includes(k) ? 1 : 0;
+        value.value = slider.value = [2, 3, 4, 7, 17].includes(k) ? 1 : 0;
         slider.oninput = () => (value.value = slider.value);
         slider.onchange = guard(() => send(id, k, +slider.value));
         value.onchange = guard(() => {

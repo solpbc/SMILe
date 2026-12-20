@@ -21,6 +21,7 @@ export const properties = Object.freeze([
   "height",
   "strokeWidth",
   "end",
+  "scaleLocal",
 ]);
 const fail = (message) => {
   throw new Error(message);

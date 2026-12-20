@@ -263,7 +263,7 @@ fn instance_scope_and_limits() {
         &format!(
             "<defs><g id='x'>{}</g></defs>{}",
             "<circle r='1'/>".repeat(32),
-            "<use href='#x'/>".repeat(8)
+            "<use href='#x'/>".repeat(12)
         ),
     ] {
         assert!(Scene::parse(&xml(bad)).is_err(), "{bad}")
@@ -670,4 +670,100 @@ fn static_gradient_fallbacks() {
         "<defs><linearGradient id='g'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect fill='url(#g)' width='50' height='50' rx='4' ry='7'/>",
     );
     assert!(Scene::parse(&s).unwrap().pixels(0).is_some());
+}
+
+#[test]
+fn density_limit_includes_the_last_copy() {
+    let s = xml(&"<circle r='1'/>".repeat(384));
+    let scene = Scene::parse(&s).unwrap();
+    let mut p = scene.player();
+    p.advance(0, 400., 400., &[]).unwrap();
+    assert_eq!(p.rows().len(), 384);
+    assert!(Scene::parse(&xml(&"<circle/>".repeat(385))).is_err());
+}
+#[test]
+fn delayed_starts_survive_restarts_and_reset() {
+    let s = Scene::parse(include_str!("../art/echo.svg")).unwrap();
+    let mut p = s.player();
+    let input = [
+        event(0, "play", Change::Begin),
+        event(160, "play", Change::Begin),
+        event(220, "play", Change::Begin),
+    ];
+    p.advance(360, 200., 200., &input).unwrap();
+    let mut q = s.player();
+    for e in input {
+        q.advance(e.at, 200., 200., &[e]).unwrap();
+    }
+    for t in [360, 409, 410, 470, 500, 660, 720, 1150, 1520] {
+        assert_eq!(p.advance(t, 200., 200., &[]), q.advance(t, 200., 200., &[]));
+        assert_eq!(p.rows(), q.rows());
+        if t == 409 {
+            assert!(p.rows()[7][9] > 22.)
+        }
+        if t == 410 {
+            assert_eq!(p.rows()[7][9], 10.)
+        }
+    }
+    p.reset();
+    assert_eq!(p.advance(800, 200., 200., &[]), Ok(Wake::Idle));
+}
+#[test]
+fn delayed_wake_overflow_and_retry() {
+    let s=Scene::parse(&xml("<circle r='1'><set id='a' attributeName='r' to='3' dur='5ms' begin='indefinite'/><set attributeName='cx' to='19' dur='5ms' begin='a.begin+100ms'/></circle>")).unwrap();
+    let mut p = s.player();
+    let start = event(0, "a", Change::Begin);
+    assert_eq!(p.advance(0, 200., 200., &[start; 64]), Ok(Wake::At(5)));
+    assert!(
+        p.advance(1, 200., 200., &[event(1, "a", Change::Begin)])
+            .is_err()
+    );
+    assert_eq!(p.advance(5, 200., 200., &[]), Ok(Wake::At(100)));
+    assert_eq!(p.advance(100, 200., 200., &[]), Ok(Wake::At(105)));
+    assert_eq!(p.rows()[0][7], 19.);
+    assert_eq!(p.advance(105, 200., 200., &[]), Ok(Wake::Idle));
+}
+#[test]
+fn shared_tint_and_local_scale_are_atomic() {
+    let mut p = Scene::parse(include_str!("../art/echo.svg"))
+        .unwrap()
+        .player();
+    p.advance(
+        0,
+        200.,
+        200.,
+        &[
+            event(0, "row", Change::ScaleLocal(0.5)),
+            event(0, "tint", Change::Fill(0x123456)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(&p.rows()[1][..6], &[0.5, 0., 0., 0.5, 100., 100.]);
+    for stop in &p.rows()[3..6] {
+        assert_eq!(stop[11], 0x123456 as f32)
+    }
+    let mut q = Scene::parse(include_str!("../art/halo.svg"))
+        .unwrap()
+        .player();
+    assert!(
+        q.advance(0, 200., 200., &[event(0, "light", Change::Fill(1))])
+            .is_err()
+    );
+}
+
+#[test]
+fn ignored_starts_use_no_capacity_and_reset_clears_future_starts() {
+    for mode in ["never", "whenNotActive"] {
+        let xml = include_str!("../art/echo.svg")
+            .replace("id=\"play\"", &format!("id=\"play\" restart=\"{mode}\""));
+        let mut p = Scene::parse(&xml).unwrap().player();
+        p.advance(0, 200., 200., &[event(0, "play", Change::Begin)])
+            .unwrap();
+        p.advance(1, 200., 200., &[event(1, "play", Change::Begin); 64])
+            .unwrap();
+        p.reset();
+        assert_eq!(p.advance(0, 200., 200., &[]), Ok(Wake::Idle));
+        assert_eq!(p.advance(550, 200., 200., &[]), Ok(Wake::Idle));
+        assert_eq!(p.rows()[7][9], 10.);
+    }
 }

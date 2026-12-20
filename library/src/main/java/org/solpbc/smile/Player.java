@@ -173,7 +173,8 @@ public final class Player implements AutoCloseable {
     WIDTH,
     HEIGHT,
     STROKE_WIDTH,
-    END
+    END,
+    SCALE_LOCAL
   }
   public void input(long at, String id, Property kind, float v) {
     alive();

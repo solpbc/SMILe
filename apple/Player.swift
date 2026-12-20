@@ -6,7 +6,7 @@ import SwiftUI
 public final class Player {
   public enum Property: Int32 {
     case begin, rotate, fillOpacity, strokeOpacity, scale, translateX, translateY, opacity, fill,
-      stroke, x, y, radius, width, height, strokeWidth, end
+      stroke, x, y, radius, width, height, strokeWidth, end, scaleLocal
   }
   public struct Failure: Error { public let reason: String }
   private let handle: OpaquePointer

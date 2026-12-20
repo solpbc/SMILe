@@ -39,7 +39,8 @@ enum SmileProperty {
   SMILE_WIDTH,
   SMILE_HEIGHT,
   SMILE_STROKE_WIDTH,
-  SMILE_END
+  SMILE_END,
+  SMILE_SCALE_LOCAL
 };
 // Queue one SmileProperty. Zero means success.
 int32_t smile_queue(Smile*, int64_t at, const char* id, int32_t kind,
